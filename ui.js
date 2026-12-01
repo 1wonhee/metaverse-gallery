@@ -28,22 +28,58 @@ export function Loading() {
   return h('main',{className:'loading',role:'status'},'전시를 불러오는 중입니다.');
 }
 
-export function WorkDialog({art,onClose}                           ) {
-  const ref = useRef                        (null);
+function WorkImage({art}          ) {
   const [failed,setFailed] = useState(false);
+  return failed ? h('p',{role:'alert'},'이미지를 불러오지 못했습니다.') :
+    h('img',{src:photoUrl(art.assetId),alt:art.title,draggable:false,onError:()=>setFailed(true)});
+}
+
+function WorkDialog({art,index,total,onStep,onClose}  
+                                                                              
+ ) {
+  const ref = useRef                        (null);
+  const swipe = useRef                                    (null);
+  const canBrowse=total>1 && index>=0;
   useEffect(() => {
     const dialog = ref.current;
+    const trigger = document.activeElement;
     dialog?.showModal();
-    return () => dialog?.close();
+    return () => {
+      dialog?.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({preventScroll:true});
+    };
   },[]);
+  const swipeStart=(event             )=>{
+    if (!canBrowse || event.pointerType!=='touch') return;
+    swipe.current=event.isPrimary?{id:event.pointerId,x:event.clientX,y:event.clientY}:null;
+  };
+  const swipeEnd=(event             )=>{
+    const start=swipe.current;
+    swipe.current=null;
+    if (!start || event.pointerId!==start.id) return;
+    const dx=event.clientX-start.x, dy=event.clientY-start.y;
+    if (Math.abs(dx)>=48 && Math.abs(dx)>Math.abs(dy)*1.5) onStep(dx<0?1:-1);
+  };
   return h('dialog',{ref,className:'work-dialog',onCancel:(event      )=>{event.preventDefault();onClose();},
-    'aria-labelledby':'work-title',onClick:(event           )=>{if(event.target===ref.current)onClose();}},
+    'aria-labelledby':'work-title',onClick:(event           )=>{if(event.target===ref.current)onClose();},
+    onKeyDown:(event              )=>{
+      if (!canBrowse || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        (event.key!=='ArrowLeft' && event.key!=='ArrowRight')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) onStep(event.key==='ArrowLeft'?-1:1);
+    }},
     h('button',{className:'icon-button',autoFocus:true,onClick:onClose,'aria-label':'작품 감상 닫기'},'×'),
     h('div',{className:'work-detail'},
-      h('div',{className:'work-picture'},failed
-        ? h('p',{role:'alert'},'이미지를 불러오지 못했습니다.')
-        : h('img',{src:photoUrl(art.assetId),alt:art.title,onError:()=>setFailed(true)})),
+      h('div',{className:`work-picture${canBrowse?' swipeable':''}`,onPointerDown:swipeStart,onPointerUp:swipeEnd,
+        onPointerCancel:()=>{swipe.current=null;}},h(WorkImage,{key:art.assetId,art})),
       h('div',{className:'work-copy'},
+        canBrowse && h('nav',{className:'work-navigation','aria-label':'작품 이동'},
+          h('button',{type:'button','aria-label':'이전 작품','aria-disabled':index===0,onClick:()=>onStep(-1)},
+            h(ViewerIcon,{name:'previous'})),
+          h('span',{className:'work-position',role:'status','aria-atomic':true},`${index+1} / ${total}`),
+          h('button',{type:'button','aria-label':'다음 작품','aria-disabled':index===total-1,onClick:()=>onStep(1)},
+            h(ViewerIcon,{name:'next'}))),
         h('h2',{id:'work-title'},art.title),
         art.artist && h('p',{className:'work-artist'},art.artist),
         art.description && h('p',{className:'work-description'},art.description)
@@ -53,6 +89,7 @@ export function WorkDialog({art,onClose}                           ) {
 }
 
                                                                                            
+                                           
 
 export function Viewport({scene,started,setStarted,artOpen,onArt,editor=false,onFailure,navigation,overlay,openingPlacement}  
                                                                                 
@@ -69,12 +106,12 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,editor=false,on
   const [locked,setLocked]=useState(false);
   const [thirdPerson,setThirdPerson]=useState(!editor);
   const [stick,setStick]=useState({x:0,y:0});
-  const [nearby,setNearby]=useState          (null);
+  const [nearby,setNearby]=useState               (null);
   useEffect(() => {
     try {
       if (!canvas.current) return;
       gallery.current=mountGallery(canvas.current,scene,{editor,openingPlacement,onArt:(art,key)=>handler.current(art,key),
-        onNearby:editor?undefined:setNearby,
+        onNearby:editor?undefined:(art,placementId)=>setNearby(art?{art,placementId}:null),
         onLock:setLocked,onTextureError:()=>setTextureError(true)});
       gallery.current.enable(started);
       gallery.current.pause(!!artOpen);
@@ -141,8 +178,8 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,editor=false,on
       onPointerMove:move,onPointerUp:stop,onPointerCancel:stop,onLostPointerCapture:stop},
       h('span',{style:{transform:`translate(${stick.x*23}px,${stick.y*23}px)`}})),
     !failed && started && !artOpen && nearby && h('div',{className:'nearby-work'},
-      h('button',{onClick:()=>onArt(nearby,''),className:'nearby-work-button'},
-        h('strong',null,nearby.title),h('span',null,'자세히 보기 ↗'))),
+      h('button',{onClick:()=>onArt(nearby.art,nearby.placementId),className:'nearby-work-button'},
+        h('strong',null,nearby.art.title),h('span',null,'자세히 보기 ↗'))),
     textureError && h('span',{role:'status',className:'texture-note'},'일부 작품 이미지를 불러오지 못했습니다.'),
     overlay
   );
@@ -155,6 +192,8 @@ const viewerIcon={
   contract:'M3 8h5V3 M21 8h-5V3 M8 21v-5H3 M16 21v-5h5',
   help:'M9.1 8a2.95 2.95 0 0 1 5.9 0c0 2-3 2.5-3 4.7M12 16.9h.01 M22 12a10 10 0 1 1-20 0a10 10 0 0 1 20 0Z',
   exit:'M10 3H4v18h6m5-9H8m7 0 3-3m-3 3 3 3m3-3h-3',
+  previous:'m14 6-6 6 6 6',
+  next:'m10 6 6 6-6 6',
 };
 
 function ViewerIcon({name}                               ) {
@@ -169,7 +208,7 @@ export function Viewer({scene,kind,onBack,showStudio=true}
                                                                                   
  ) {
   const [started,setStarted]=useState(false);
-  const [detail,setDetail]=useState          (null);
+  const [detail,setDetail]=useState               (null);
   const [noWebGL,setNoWebGL]=useState(false);
   const [sidePanel,setSidePanel]=useState            (null);
   const [fullscreen,setFullscreen]=useState(false);
@@ -259,14 +298,22 @@ export function Viewer({scene,kind,onBack,showStudio=true}
     } else setNavigationNotice(failure);
   };
   const artworkById=new Map(scene.artworks.map(art=>[art.id,art]));
-  const assigned=new Set(rooms.flatMap(room=>room.placements.map(placement=>placement.id)));
+  const roomPlacements=rooms.flatMap(room=>room.placements);
+  const assigned=new Set(roomPlacements.map(placement=>placement.id));
   const ungrouped=scene.placements.filter(placement=>!assigned.has(placement.id));
+  const workOrder=[...roomPlacements,...ungrouped].filter(placement=>artworkById.has(placement.artId));
+  const detailIndex=detail?workOrder.findIndex(placement=>placement.id===detail.placementId):-1;
+  const openWork=(art    ,placementId       )=>setDetail({art,placementId});
+  const stepWork=(step     )=>{
+    const placement=detailIndex<0?undefined:workOrder[detailIndex+step];
+    if (placement) openWork(artworkById.get(placement.artId) ,placement.id);
+  };
   const workList=(placements            )=>placements.length ? h('ul',null,...placements.map(placement=>{
     const art=artworkById.get(placement.artId);
     if (!art) return null;
     return h('li',{key:placement.id},
       h('img',{src:photoUrl(art.assetId,'texture'),alt:'',loading:'lazy'}),
-      h('button',{type:'button',className:'viewer-work-title',onClick:()=>setDetail(art)},art.title),
+      h('button',{type:'button',className:'viewer-work-title',onClick:()=>openWork(art,placement.id)},art.title),
       !noWebGL && h('button',{type:'button',className:'viewer-jump','aria-label':art.title+' 앞으로 이동',
         onClick:()=>navigate(camera=>camera.jumpToArtwork(art.id,placement.id),'이 작품 앞으로 이동할 수 없습니다.')},'바로 이동'));
   })) : null;
@@ -334,7 +381,7 @@ export function Viewer({scene,kind,onBack,showStudio=true}
         h('ul',null,
           h('li',null,'왼쪽 조이스틱으로 이동하세요. PC에서는 ',h('kbd',null,'WASD'),' 키로 이동합니다.'),
           h('li',null,'화면을 좌우로 드래그해 둘러보세요.'),
-          h('li',null,'작품을 탭하거나 클릭하면 자세히 볼 수 있습니다.'),
+          h('li',null,'작품을 탭하거나 클릭하면 자세히 볼 수 있습니다. 상세 보기에서 사진을 좌우로 밀거나 방향키를 눌러 다른 작품으로 넘길 수 있습니다.'),
           h('li',null,'오른쪽 아래 눈 아이콘을 눌러 1인칭과 3인칭을 전환하세요.')
         ),
         h('div',{className:'viewer-help-credits'},
@@ -360,8 +407,8 @@ export function Viewer({scene,kind,onBack,showStudio=true}
   return h('div',{ref:viewer,className:'viewer is-walking'},
     h('main',{'aria-label':scene.title+' 3D 관람'},
       h(Viewport,{scene,started,setStarted:start,artOpen:!!detail||!!sidePanel||fullscreenNotice,openingPlacement:firstPlacement?.id,
-        onArt:(art    )=>setDetail(art),onFailure:setNoWebGL,navigation,overlay:controls})
+        onArt:openWork,onFailure:setNoWebGL,navigation,overlay:controls})
     ),
-    detail && h(WorkDialog,{key:detail.id,art:detail,onClose:()=>setDetail(null)})
+    detail && h(WorkDialog,{art:detail.art,index:detailIndex,total:workOrder.length,onStep:stepWork,onClose:()=>setDetail(null)})
   );
 }

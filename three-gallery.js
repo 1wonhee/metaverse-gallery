@@ -18,7 +18,7 @@ export function photoUrl(assetId        , variant = 'display') {
                    
                            
                                             
-                                 
+                                                    
                                 
                           
   
@@ -48,8 +48,8 @@ function concreteTexture(width       , depth       ) {
       const i=(y*surface.width+x)*4;
       seed=(Math.imul(1664525,seed)+1013904223)>>>0;
       const grain=(seed>>>29)-3;
-      const clouds=3.5*Math.sin(col+row*2)+3*Math.cos(col*3-row)+2*Math.sin(col*7+row*3);
-      const value=246+grain+clouds;
+      const clouds=2.3*Math.sin(col+row*2)+2*Math.cos(col*3-row)+1.4*Math.sin(col*7+row*3);
+      const value=248+grain*.7+clouds;
       pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=value;
       pixels.data[i+3]=255;
     }
@@ -126,7 +126,7 @@ export function mountGallery(canvas                   , data      , options     
   const white = new T.MeshStandardMaterial({color:data.appearance.wall,roughness:.92,vertexColors:!options.editor});
   const floor = new T.MeshStandardMaterial({color:data.appearance.floor, roughness:0.93});
   const ceiling = new T.MeshStandardMaterial({color:data.appearance.ceiling, roughness:0.92});
-  const frame = new T.MeshStandardMaterial({color:0x242623, roughness:0.77});
+  const frame = new T.MeshStandardMaterial({color:0x242623, roughness:options.editor?.77:.86});
   const frameEdge = options.editor ? .028 : .014;
 
   const roomWidth = bounds.maxX-bounds.minX;
@@ -134,6 +134,8 @@ export function mountGallery(canvas                   , data      , options     
   const center = {x:(bounds.maxX+bounds.minX)/2,z:(bounds.maxZ+bounds.minZ)/2};
   const captionFont=getComputedStyle(document.documentElement).getPropertyValue('--gallery-font').trim() || 'system-ui, sans-serif';
   if (!options.editor) {
+    ceiling.emissive.copy(ceiling.color);
+    ceiling.emissiveIntensity=.16;
     floor.map=concreteTexture(roomWidth,roomDepth);
     floor.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
     ownedTextures.add(floor.map);
@@ -159,8 +161,8 @@ export function mountGallery(canvas                   , data      , options     
     if (lamps) world.add(lamps);
   }
 
-  world.add(new T.HemisphereLight(0xfffdfa,0xd5cbbd,data.appearance.ambient*(options.editor?1:.82)));
-  const ceilingLight = new T.DirectionalLight(0xfff6e8,options.editor?.65:.34);
+  world.add(new T.HemisphereLight(0xfffdfa,options.editor?0xd5cbbd:0xe1dcd4,data.appearance.ambient*(options.editor?1:.88)));
+  const ceilingLight = new T.DirectionalLight(options.editor?0xfff6e8:0xfffaf4,options.editor?.65:.32);
   ceilingLight.position.set(4,8,3);
   world.add(ceilingLight);
 
@@ -209,7 +211,7 @@ export function mountGallery(canvas                   , data      , options     
   const lightCandidates = [];
   const printShadow = !options.editor && data.placements.length ?
     new T.MeshBasicMaterial({color:0x3d352d,map:printShadowTexture(),transparent:true,
-      opacity:.24,depthWrite:false,toneMapped:false}) : null;
+      opacity:.27,depthWrite:false,toneMapped:false}) : null;
   if (printShadow?.map) ownedTextures.add(printShadow.map);
   for (const p of data.placements) {
     const surface = data.surfaces.find(s => s.id === p.surfaceId);
@@ -227,12 +229,15 @@ export function mountGallery(canvas                   , data      , options     
     picture.material.color.set(far.color);
     world.add(picture);
     visibleArtwork.push(picture);
-    if (printShadow && p.height>height/2+.11 &&
-      wallParts(surface).some(part=>part.bottom===0 &&
-        p.offset-p.width/2-.07>=part.from && p.offset+p.width/2+.07<=part.to)) {
+    const shadowRadius=p.frame?.17:.10;
+    const shadowOffset=.035;
+    if (printShadow && wallParts(surface).some(part=>
+      p.offset-p.width/2-shadowRadius>=part.from && p.offset+p.width/2+shadowRadius<=part.to &&
+      p.height-shadowOffset-height/2-shadowRadius>=part.bottom &&
+      p.height-shadowOffset+height/2+shadowRadius<=part.top)) {
       const behind=onSurface(surface,p.offset,p.side*(depth+.005));
-      const print=new T.Mesh(new T.PlaneGeometry(p.width+.14,height+.16),printShadow);
-      print.position.set(behind.x,p.height-.023,behind.z);
+      const print=new T.Mesh(new T.PlaneGeometry(p.width+2*shadowRadius,height+2*shadowRadius),printShadow);
+      print.position.set(behind.x,p.height-shadowOffset,behind.z);
       print.rotation.y=rotation;
       print.raycast=()=>{};
       world.add(print);
@@ -307,7 +312,7 @@ export function mountGallery(canvas                   , data      , options     
     lastUpdate=-Infinity;
     lastNearbyCheck=-Infinity;
     nearbyPlacement=null;
-    options.onNearby?.(null);
+    options.onNearby?.(null,'');
   }
   function jumpToArtwork(artId       , placementId        ) {
     world.updateMatrixWorld(true);
@@ -357,7 +362,7 @@ export function mountGallery(canvas                   , data      , options     
     const next = visible?.userData.placementId ?? null;
     if (next===nearbyPlacement) return;
     nearbyPlacement=next;
-    options.onNearby(visible?.userData.art ?? null);
+    options.onNearby(visible?.userData.art ?? null,next??'');
   }
   const textureLimit = touch.matches ? 12 : 24;
   function loadPhoto(key       ,assetId       ,variant                    ) {
@@ -496,6 +501,10 @@ export function mountGallery(canvas                   , data      , options     
       openingPlacement=undefined;
       if (first && jumpToArtwork(first.artId,first.id)) openingPose={position,yaw,pitch};
     }
+    if (modal && !options.editor) {
+      putCamera();
+      renderer.render(world,camera);
+    }
   };
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
@@ -508,10 +517,10 @@ export function mountGallery(canvas                   , data      , options     
   window.addEventListener('keydown',down);
   window.addEventListener('keyup',up);
   window.addEventListener('blur',blur);
-  let previous=performance.now();
+  let previous                 ;
   let fpsStamp=0;
-  renderer.setAnimationLoop((now       ) => {
-    const dt=Math.min((now-previous)/1000,0.045);
+  function renderFrame(now       ) {
+    const dt=Math.min((now-(previous??now))/1000,0.045);
     previous=now;
     if (active && !modal) {
       const previousPosition=position;
@@ -531,7 +540,8 @@ export function mountGallery(canvas                   , data      , options     
     updateResources(now);
     renderer.render(world,camera);
     updateNearby(now);
-  });
+  }
+  renderer.setAnimationLoop(renderFrame);
   return {
     enable(value        ) {
       active=value;
@@ -539,15 +549,21 @@ export function mountGallery(canvas                   , data      , options     
         blur();
         drag=null;
         nearbyPlacement=null;
-        options.onNearby?.(null);
+        options.onNearby?.(null,'');
       }
     },
     pause(value        ) {
+      if (modal===value) return;
       modal=value;
       if (value) {
         blur();
         drag=null;
         if (document.pointerLockElement===canvas) document.exitPointerLock();
+      }
+      if (!options.editor) {
+        previous=undefined;
+        if (value && !fpsStamp) renderer.render(world,camera);
+        renderer.setAnimationLoop(value?null:renderFrame);
       }
     },
     lock() {
@@ -574,7 +590,7 @@ export function mountGallery(canvas                   , data      , options     
       thirdPerson=value;
       followDistance=1;
       nearbyPlacement=null;
-      options.onNearby?.(null);
+      options.onNearby?.(null,'');
       putCamera();
     },
     jumpToArtwork,

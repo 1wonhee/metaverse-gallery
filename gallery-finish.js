@@ -3,17 +3,17 @@ import {collides, onSurface, surfaceAxes} from './scene.js';
                                                           
 
 export function wallFinish(surface        , side       , offset       , height       , works            , spot       ) {
-  const lift=Math.sin(Math.PI*Math.min(1,Math.max(0,height/surface.height)))*.08;
-  const base=.83+lift+.06*Math.min(1,height/.7);
+  const elevation=T.MathUtils.clamp(height/surface.height,0,1);
+  const base=.87+.045*Math.sin(Math.PI*elevation)+.045*T.MathUtils.smoothstep(height,0,.8);
   let wash=0;
   for (const work of works) {
     if (work.side!==side) continue;
-    const spread=Math.max(.55,work.width*.66);
+    const spread=Math.max(.68,work.width*.8);
     const x=(offset-work.offset)/spread;
-    const y=(height-work.height-.44)/.88;
+    const y=(height-work.height-.32)/.98;
     wash=Math.max(wash,Math.exp(-(x*x+y*y)/2));
   }
-  return base+wash*Math.min(.26,spot*.022);
+  return base+wash*Math.min(.17,spot*.016);
 }
 
 export function finishedWall(surface        , part                                                 ,
@@ -62,9 +62,9 @@ export function printShadowTexture() {
   const pixels=new Uint8Array(size*size*4);
   for (let y=0;y<size;y++) {
     for (let x=0;x<size;x++) {
-      const distance=Math.min(x,y,size-1-x,size-1-y);
-      const alpha=Math.min(1,distance/8);
-      pixels.set([255,255,255,Math.round(255*alpha*alpha)],(y*size+x)*4);
+      const horizontal=T.MathUtils.smoothstep(Math.min(x,size-1-x),0,10);
+      const vertical=T.MathUtils.smoothstep(Math.min(y,size-1-y),0,10);
+      pixels.set([255,255,255,Math.round(255*horizontal*vertical)],(y*size+x)*4);
     }
   }
   const texture=new T.DataTexture(pixels,size,size);
