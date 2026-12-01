@@ -1,19 +1,19 @@
 import * as T from 'three';
-import {collides, onSurface, surfaceAxes} from './scene.js';
+import {collides, onSurface} from './scene.js';
                                                           
 
 export function wallFinish(surface        , side       , offset       , height       , works            , spot       ) {
   const elevation=T.MathUtils.clamp(height/surface.height,0,1);
-  const base=.87+.045*Math.sin(Math.PI*elevation)+.045*T.MathUtils.smoothstep(height,0,.8);
+  const base=.91+.045*T.MathUtils.smoothstep(height,0,.7)+.025*elevation;
   let wash=0;
   for (const work of works) {
     if (work.side!==side) continue;
-    const spread=Math.max(.68,work.width*.8);
+    const spread=Math.max(.76,work.width*.84);
     const x=(offset-work.offset)/spread;
-    const y=(height-work.height-.32)/.98;
+    const y=(height-work.height-.52)/.96;
     wash=Math.max(wash,Math.exp(-(x*x+y*y)/2));
   }
-  return base+wash*Math.min(.17,spot*.016);
+  return base+wash*Math.min(.21,spot*.02);
 }
 
 export function finishedWall(surface        , part                                                 ,
@@ -23,14 +23,18 @@ export function finishedWall(surface        , part                              
     Math.min(52,Math.max(4,Math.ceil(width/.23))), Math.min(20,Math.max(4,Math.ceil(height/.21))),1);
   const positions=geometry.getAttribute('position');
   const normals=geometry.getAttribute('normal');
+  const uv=geometry.getAttribute('uv');
   const colors=new Float32Array(positions.count*3);
   const shift=Math.tan(T.MathUtils.degToRad(azimuth))*.28;
   for (let vertex=0;vertex<positions.count;vertex++) {
     const offset=(part.from+part.to)/2+positions.getX(vertex);
     const elevation=(part.bottom+part.top)/2+positions.getY(vertex);
     const side=normals.getZ(vertex);
-    const value=side ? wallFinish(surface,side,offset-shift,elevation,works,spot) : .82;
+    const value=side ? wallFinish(surface,side,offset-shift,elevation,works,spot) : .89;
     colors.fill(value,vertex*3,vertex*3+3);
+    const horizontal=normals.getX(vertex)?positions.getZ(vertex):offset;
+    const vertical=normals.getY(vertex)?positions.getZ(vertex):elevation;
+    uv.setXY(vertex,horizontal/.8,vertical/.8);
   }
   geometry.setAttribute('color',new T.BufferAttribute(colors,3));
   return geometry;
@@ -47,14 +51,83 @@ export function downlights(scene      , ceiling       ) {
     points.push(point);
   }
   if (!points.length || scene.appearance.spot<=0) return null;
-  const trim=new T.InstancedMesh(new T.CircleGeometry(.082,20),new T.MeshBasicMaterial({color:0x827c71}),points.length);
-  const lamps=new T.InstancedMesh(new T.CircleGeometry(.054,20),new T.MeshBasicMaterial({color:0xfff5df,toneMapped:false}),points.length);
+  const trim=new T.InstancedMesh(new T.CircleGeometry(.058,20),new T.MeshBasicMaterial({color:0xb6b0a6}),points.length);
+  const lamps=new T.InstancedMesh(new T.CircleGeometry(.039,20),new T.MeshBasicMaterial({color:0xfff8ec,toneMapped:false}),points.length);
   const matrix=new T.Matrix4().makeRotationX(Math.PI/2);
   points.forEach(({x,z},index)=>{
     trim.setMatrixAt(index,matrix.setPosition(x,ceiling-.009,z));
     lamps.setMatrixAt(index,matrix.setPosition(x,ceiling-.011,z));
   });
   return new T.Group().add(trim,lamps);
+}
+
+function tileNoise(x       ,y       ,grid       ,seed       ) {
+  const ix=Math.floor(x), iy=Math.floor(y);
+  const sample=(col       ,row       )=>{
+    const key=Math.imul(col%grid+1,374761393)^Math.imul(row%grid+1,668265263)^seed;
+    return ((Math.imul(key^(key>>>13),1274126177)>>>16)/65535)*2-1;
+  };
+  const u=T.MathUtils.smoothstep(x-ix,0,1), v=T.MathUtils.smoothstep(y-iy,0,1);
+  return T.MathUtils.lerp(T.MathUtils.lerp(sample(ix,iy),sample(ix+1,iy),u),
+    T.MathUtils.lerp(sample(ix,iy+1),sample(ix+1,iy+1),u),v);
+}
+
+export function finishTexture(floor        ) {
+  const size=floor?256:128;
+  const pixels=new Uint8Array(size*size*4);
+  for (let y=0;y<size;y++) {
+    for (let x=0;x<size;x++) {
+      const broad=tileNoise(x*5/size,y*5/size,5,31);
+      const detail=tileNoise(x*21/size,y*21/size,21,71);
+      const grain=tileNoise(x,y,size,313);
+      const value=Math.round(floor ? 248+broad*4+detail*1.8+grain*1.2 : 253+detail*.7+grain*1.2);
+      pixels.set([value,value,value,255],(y*size+x)*4);
+    }
+  }
+  const texture=new T.DataTexture(pixels,size,size);
+  texture.colorSpace=T.SRGBColorSpace;
+  texture.wrapS=texture.wrapT=T.RepeatWrapping;
+  texture.magFilter=T.LinearFilter;
+  texture.minFilter=T.LinearMipmapLinearFilter;
+  texture.generateMipmaps=true;
+  texture.needsUpdate=true;
+  return texture;
+}
+
+export function slimFrame(width       ,height       ,edge       ) {
+  const outerX=width/2+edge, outerY=height/2+edge;
+  const inset=Math.min(.002,width*.08,height*.08);
+  const innerX=width/2-inset, innerY=height/2-inset;
+  const outline=new T.Shape();
+  outline.moveTo(-outerX,-outerY);
+  outline.lineTo(-outerX,outerY);
+  outline.lineTo(outerX,outerY);
+  outline.lineTo(outerX,-outerY);
+  outline.closePath();
+  const opening=new T.Path();
+  opening.moveTo(-innerX,-innerY);
+  opening.lineTo(innerX,-innerY);
+  opening.lineTo(innerX,innerY);
+  opening.lineTo(-innerX,innerY);
+  opening.closePath();
+  outline.holes.push(opening);
+  return new T.ExtrudeGeometry(outline,{depth:.027,bevelSize:inset,bevelThickness:.002,bevelSegments:1});
+}
+
+export function visitorShadowTexture() {
+  const size=32;
+  const pixels=new Uint8Array(size*size*4);
+  for (let y=0;y<size;y++) {
+    for (let x=0;x<size;x++) {
+      const radius=Math.hypot((x+.5)*2/size-1,(y+.5)*2/size-1);
+      const alpha=1-T.MathUtils.smoothstep(radius,.12,1);
+      pixels.set([255,255,255,Math.round(255*alpha)],(y*size+x)*4);
+    }
+  }
+  const texture=new T.DataTexture(pixels,size,size);
+  texture.magFilter=T.LinearFilter;
+  texture.needsUpdate=true;
+  return texture;
 }
 
 export function printShadowTexture() {

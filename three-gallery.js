@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { EYE_HEIGHT, collides, length, onSurface, sceneBounds, surfaceAxes, walk, wallParts } from './scene.js';
                                              
-import {downlights, finishedWall, printShadowTexture} from './gallery-finish.js';
+import {downlights, finishTexture, finishedWall, printShadowTexture, slimFrame, visitorShadowTexture} from './gallery-finish.js';
 import {cameraObstacle, cameraSweep, makeVisitorAvatar} from './visitor-avatar.js';
 import {loadVisitorModel} from './visitor-model.js';
 
@@ -33,33 +33,6 @@ function paintLine(paint                         ,text       ,y       ,width    
   }
   while (characters.length && paint.measureText(characters.join('')+'…').width>width) characters.pop();
   paint.fillText(characters.join('').trimEnd()+'…',42,y);
-}
-
-function concreteTexture(width       , depth       ) {
-  const surface = document.createElement('canvas');
-  surface.width=surface.height=192;
-  const paint = surface.getContext('2d') ;
-  const pixels = paint.createImageData(surface.width,surface.height);
-  let seed=323;
-  for (let y=0;y<surface.height;y++) {
-    const row=y/surface.height*Math.PI*2;
-    for (let x=0;x<surface.width;x++) {
-      const col=x/surface.width*Math.PI*2;
-      const i=(y*surface.width+x)*4;
-      seed=(Math.imul(1664525,seed)+1013904223)>>>0;
-      const grain=(seed>>>29)-3;
-      const clouds=2.3*Math.sin(col+row*2)+2*Math.cos(col*3-row)+1.4*Math.sin(col*7+row*3);
-      const value=248+grain*.7+clouds;
-      pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=value;
-      pixels.data[i+3]=255;
-    }
-  }
-  paint.putImageData(pixels,0,0);
-  const texture=new T.CanvasTexture(surface);
-  texture.colorSpace=T.SRGBColorSpace;
-  texture.wrapS=texture.wrapT=T.RepeatWrapping;
-  texture.repeat.set(width/3,depth/3);
-  return texture;
 }
 
 export function mountGallery(canvas                   , data      , options        ) {
@@ -123,21 +96,25 @@ export function mountGallery(canvas                   , data      , options     
   };
   putCamera();
 
-  const white = new T.MeshStandardMaterial({color:data.appearance.wall,roughness:.92,vertexColors:!options.editor});
-  const floor = new T.MeshStandardMaterial({color:data.appearance.floor, roughness:0.93});
+  const white = new T.MeshStandardMaterial({color:data.appearance.wall,roughness:.94,vertexColors:!options.editor});
+  const floor = new T.MeshStandardMaterial({color:data.appearance.floor,roughness:options.editor?.93:.83});
   const ceiling = new T.MeshStandardMaterial({color:data.appearance.ceiling, roughness:0.92});
-  const frame = new T.MeshStandardMaterial({color:0x242623, roughness:options.editor?.77:.86});
-  const frameEdge = options.editor ? .028 : .014;
+  const frame = new T.MeshStandardMaterial({color:options.editor?0x242623:0x30302d,roughness:options.editor?.77:.72});
+  const frameEdge = options.editor ? .028 : .015;
 
   const roomWidth = bounds.maxX-bounds.minX;
   const roomDepth = bounds.maxZ-bounds.minZ;
   const center = {x:(bounds.maxX+bounds.minX)/2,z:(bounds.maxZ+bounds.minZ)/2};
   const captionFont=getComputedStyle(document.documentElement).getPropertyValue('--gallery-font').trim() || 'system-ui, sans-serif';
   if (!options.editor) {
+    white.map=finishTexture(false);
+    white.map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
     ceiling.emissive.copy(ceiling.color);
-    ceiling.emissiveIntensity=.16;
-    floor.map=concreteTexture(roomWidth,roomDepth);
+    ceiling.emissiveIntensity=.19;
+    floor.map=finishTexture(true);
+    floor.map.repeat.set(roomWidth/4.2,roomDepth/4.2);
     floor.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+    ownedTextures.add(white.map);
     ownedTextures.add(floor.map);
   }
   const physicalFloor = new T.Mesh(new T.PlaneGeometry(roomWidth,roomDepth),floor);
@@ -161,8 +138,8 @@ export function mountGallery(canvas                   , data      , options     
     if (lamps) world.add(lamps);
   }
 
-  world.add(new T.HemisphereLight(0xfffdfa,options.editor?0xd5cbbd:0xe1dcd4,data.appearance.ambient*(options.editor?1:.88)));
-  const ceilingLight = new T.DirectionalLight(options.editor?0xfff6e8:0xfffaf4,options.editor?.65:.32);
+  world.add(new T.HemisphereLight(0xfffdfa,options.editor?0xd5cbbd:0xe8e3db,data.appearance.ambient*(options.editor?1:.88)));
+  const ceilingLight = new T.DirectionalLight(options.editor?0xfff6e8:0xfffaf4,options.editor?.65:.23);
   ceilingLight.position.set(4,8,3);
   world.add(ceilingLight);
 
@@ -172,7 +149,7 @@ export function mountGallery(canvas                   , data      , options     
   shadowRamp.magFilter=T.LinearFilter;
   shadowRamp.needsUpdate=true;
   ownedTextures.add(shadowRamp);
-  const contact = new T.MeshBasicMaterial({color:0x322e29,map:shadowRamp,transparent:true,opacity:.16,depthWrite:false,
+  const contact = new T.MeshBasicMaterial({color:0x4c463e,map:shadowRamp,transparent:true,opacity:.13,depthWrite:false,
     polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
   for (const surface of data.surfaces) {
     const {tangent} = surfaceAxes(surface);
@@ -243,10 +220,13 @@ export function mountGallery(canvas                   , data      , options     
       world.add(print);
     }
     if (p.frame) {
-      const fpt = onSurface(surface,p.offset,p.side*(depth+0.014));
-      const moulding = new T.Mesh(new T.BoxGeometry(p.width+2*frameEdge,height+2*frameEdge,0.035),frame);
+      const fpt = onSurface(surface,p.offset,p.side*(depth+(options.editor?.014:.005)));
+      const geometry=options.editor ? new T.BoxGeometry(p.width+2*frameEdge,height+2*frameEdge,.035) :
+        slimFrame(p.width,height,frameEdge);
+      const moulding = new T.Mesh(geometry,frame);
       moulding.position.set(fpt.x,p.height,fpt.z);
       moulding.rotation.y = rotation;
+      if (!options.editor) moulding.userData={art,placementId:p.id};
       world.add(moulding);
     }
     if (p.caption) {
@@ -575,6 +555,14 @@ export function mountGallery(canvas                   , data      , options     
       if (options.editor || thirdPerson===value) return;
       if (value && !avatar) {
         avatar=new T.Group();
+        const shadow=visitorShadowTexture();
+        ownedTextures.add(shadow);
+        const contactShadow=new T.Mesh(new T.PlaneGeometry(.74,.62),new T.MeshBasicMaterial({
+          color:0x242622,map:shadow,transparent:true,opacity:.31,depthWrite:false,toneMapped:false
+        }));
+        contactShadow.position.y=.004;
+        contactShadow.rotation.x=-Math.PI/2;
+        avatar.add(contactShadow);
         world.add(avatar);
         const visitor=avatar;
         loadVisitorModel().then(loaded=>{
