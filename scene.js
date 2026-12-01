@@ -1,0 +1,246 @@
+                                             
+                                                                                    
+                       
+             
+                             
+           
+           
+                 
+                    
+                      
+  
+                   
+             
+                  
+                
+                 
+                      
+                     
+                      
+  
+                         
+             
+                
+                    
+               
+                 
+                 
+                
+                 
+                   
+  
+                     
+                   
+             
+                
+                      
+                      
+                  
+                          
+               
+                 
+                  
+                    
+                    
+                 
+                      
+    
+                                 
+  
+
+export const LOCAL_ID = 'exhibition';
+export const id = () => crypto.randomUUID();
+export const EYE_HEIGHT = 1.58;
+export const CLEARANCE = 1.85;
+export const BODY_RADIUS = 0.23;
+export const length = (surface         ) =>
+  Math.hypot(surface.b.x - surface.a.x, surface.b.z - surface.a.z);
+
+export function surfaceAxes(surface         ) {
+  const distance = length(surface);
+  const x = (surface.b.x - surface.a.x) / distance;
+  const z = (surface.b.z - surface.a.z) / distance;
+  return { distance, tangent: { x, z }, normal: { x: -z, z: x } };
+}
+
+export function onSurface(surface         , offset        , depth = 0)        {
+  const { tangent, normal } = surfaceAxes(surface);
+  return {
+    x: surface.a.x + tangent.x * offset + normal.x * depth,
+    z: surface.a.z + tangent.z * offset + normal.z * depth
+  };
+}
+
+export function wallParts(surface         , clearance = 0) {
+  const span = length(surface);
+  let cursor = 0;
+  const parts                                                              = [];
+  const openings = [...surface.openings].sort((a, b) => a.offset - b.offset);
+  for (const opening of openings) {
+    if (opening.height < clearance) continue;
+    const start = opening.offset - opening.width / 2;
+    const end = opening.offset + opening.width / 2;
+    if (start > cursor) parts.push({ from: cursor, to: start, bottom: 0, top: surface.height });
+    if (!clearance && opening.height < surface.height) {
+      parts.push({ from: start, to: end, bottom: opening.height, top: surface.height });
+    }
+    cursor = Math.max(cursor, end);
+  }
+  if (cursor < span) parts.push({ from: cursor, to: span, bottom: 0, top: surface.height });
+  return parts;
+}
+
+export function collides(point       , surfaces           , radius = BODY_RADIUS) {
+  for (const surface of surfaces) {
+    const { tangent, normal } = surfaceAxes(surface);
+    const dx = point.x - surface.a.x;
+    const dz = point.z - surface.a.z;
+    const offset = dx * tangent.x + dz * tangent.z;
+    const depth = Math.max(0, Math.abs(dx * normal.x + dz * normal.z) - surface.thickness / 2);
+    for (const part of wallParts(surface, CLEARANCE)) {
+      const lateral = Math.max(part.from - offset, 0, offset - part.to);
+      if (Math.hypot(depth, lateral) < radius) return true;
+    }
+  }
+  return false;
+}
+
+export function walk(origin       , delta       , surfaces           , bounds                                ) {
+  const steps = Math.max(1, Math.ceil(Math.hypot(delta.x, delta.z) / (BODY_RADIUS / 2)));
+  let point = { ...origin };
+  const allowed = (p       ) => p.x > bounds.minX && p.x < bounds.maxX &&
+    p.z > bounds.minZ && p.z < bounds.maxZ && !collides(p, surfaces);
+  for (let i = 0; i < steps; i++) {
+    const alongX = { x: point.x + delta.x / steps, z: point.z };
+    if (allowed(alongX)) point = alongX;
+    const alongZ = { x: point.x, z: point.z + delta.z / steps };
+    if (allowed(alongZ)) point = alongZ;
+  }
+  return point;
+}
+
+export function sceneBounds(scene       , margin = 1.5) {
+  const points = [scene.spawn, ...scene.surfaces.flatMap(({ a, b }) => [a, b])];
+  return {
+    minX: Math.min(-2, ...points.map(p => p.x)) - margin,
+    maxX: Math.max(2, ...points.map(p => p.x)) + margin,
+    minZ: Math.min(-2, ...points.map(p => p.z)) - margin,
+    maxZ: Math.max(2, ...points.map(p => p.z)) + margin
+  };
+}
+
+export function placementError(placement           , surface         , art     ) {
+  const halfW = placement.width / 2 + (placement.frame ? 0.028 : 0);
+  const halfH = placement.width * art.pixelHeight / art.pixelWidth / 2 + (placement.frame ? 0.028 : 0);
+  const left = placement.offset - halfW;
+  const right = placement.offset + halfW;
+  const low = placement.height - halfH - (placement.caption ? 0.14 : 0);
+  const high = placement.height + halfH;
+  if (left < -0.0001 || right > length(surface) + 0.0001 || low < 0 || high > surface.height) {
+    return '작품 또는 캡션이 설치면을 벗어납니다.';
+  }
+  if (surface.openings.some(o =>
+    left < o.offset + o.width / 2 && right > o.offset - o.width / 2 && low < o.height)) {
+    return '작품 또는 캡션이 출입구와 겹칩니다.';
+  }
+  return '';
+}
+
+const finite = (value         , min        , max        )                  =>
+  typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+const str = (value         , max        )                  => typeof value === 'string' && value.length <= max;
+export const validId = (value         )                  =>
+  typeof value === 'string' && /^[a-zA-Z0-9-]{1,64}$/.test(value);
+const validPoint = (value       ) => value && finite(value.x, -60, 60) && finite(value.z, -60, 60);
+const color = (value         ) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+const unique = (records                  ) => new Set(records.map(item => item.id)).size === records.length;
+
+export function validate(value         , forPublish = false)                {
+  try {
+    const scene = value         ;
+    if (scene.schemaVersion !== 1 || scene.id !== LOCAL_ID || !str(scene.title, 120) ||
+      !scene.title.trim() || !str(scene.description, 1500)) return '전시 제목과 설명을 확인하세요.';
+    if (!validPoint(scene.spawn) || !finite(scene.spawn.yaw, -360, 360)) return '입장 위치를 확인하세요.';
+    const { wall, floor, ceiling, ambient, spot, spotAngle } = scene.appearance;
+    if (![wall, floor, ceiling].every(color) || !finite(ambient, 0.1, 3) ||
+      !finite(spot, 0, 35) || !finite(spotAngle, -85, 85)) return '공간 색상과 조명 값을 확인하세요.';
+    if (!Array.isArray(scene.surfaces) || scene.surfaces.length > 180 ||
+      !Array.isArray(scene.artworks) || scene.artworks.length > 100 ||
+      !Array.isArray(scene.placements) || scene.placements.length > 160) return '장면 구성 한도를 초과했습니다.';
+    for (const s of scene.surfaces) {
+      if (!validId(s.id) || !['wall', 'partition'].includes(s.kind) || !validPoint(s.a) || !validPoint(s.b) ||
+        !finite(length(s), 0.3, 60) || !finite(s.height, 1, 12) || !finite(s.thickness, 0.04, 1) ||
+        !Array.isArray(s.openings) || s.openings.length > 16 || !unique(s.openings) ||
+        (s.kind === 'partition' && s.openings.length)) return '벽 또는 파티션의 치수를 확인하세요.';
+      let edge = 0;
+      for (const o of [...s.openings].sort((a,b) => a.offset - b.offset)) {
+        if (!validId(o.id) || !finite(o.offset, 0, length(s)) || !finite(o.width, 0.55, 12) ||
+          !finite(o.height, CLEARANCE, s.height) || o.offset - o.width / 2 < edge - 1e-7 ||
+          o.offset + o.width / 2 > length(s) + 1e-7) return '출입구가 벽을 벗어나거나 서로 겹칩니다.';
+        edge = o.offset + o.width / 2;
+      }
+    }
+    for (const a of scene.artworks) {
+      if (!validId(a.id) || !validId(a.assetId) || !str(a.title, 120) || !a.title.trim() ||
+        !str(a.artist, 120) || !str(a.description, 3000) || !Number.isInteger(a.pixelWidth) ||
+        !Number.isInteger(a.pixelHeight) || !finite(a.pixelWidth, 1, 24000) ||
+        !finite(a.pixelHeight, 1, 24000)) return '작품 정보 또는 이미지 크기를 확인하세요.';
+    }
+    if (![scene.surfaces, scene.artworks, scene.placements].every(group => unique(group))) return '중복 식별자가 있습니다.';
+    for (const p of scene.placements) {
+      const s = scene.surfaces.find(s => s.id === p.surfaceId);
+      const a = scene.artworks.find(a => a.id === p.artId);
+      if (!s || !a || !validId(p.id) || ![1,-1].includes(p.side) || !finite(p.offset, 0, 60) ||
+        !finite(p.height, 0, 12) || !finite(p.width, 0.05, 30) ||
+        typeof p.frame !== 'boolean' || typeof p.caption !== 'boolean') return '작품 설치 정보를 확인하세요.';
+      const error = placementError(p, s, a);
+      if (forPublish && error) return error;
+    }
+    if (forPublish && !scene.placements.length) return '전시할 작품을 한 점 이상 배치하세요.';
+    if (forPublish && collides(scene.spawn, scene.surfaces)) return '입장 위치를 벽과 파티션에서 떨어뜨려 주세요.';
+    return null;
+  } catch {
+    return '올바른 장면 데이터가 아닙니다.';
+  }
+}
+
+export const SAMPLES = [
+  { id: 'sample-1', title: '표면', pixelWidth: 724, pixelHeight: 566 },
+  { id: 'sample-2', title: '간격', pixelWidth: 724, pixelHeight: 724 },
+  { id: 'sample-3', title: '여백', pixelWidth: 550, pixelHeight: 724 }
+];
+const wall = (id        , a       , b       )          =>
+  ({ id, a, b, kind: 'wall', height: 3.25, thickness: 0.18, openings: [] });
+
+export function sampleScene()        {
+  return {
+    schemaVersion: 1, id: LOCAL_ID, title: 'Photography Gallery', description: '',
+    surfaces: [
+      wall('north', {x:-5,z:-4}, {x:5,z:-4}),
+      wall('east', {x:5,z:-4}, {x:5,z:4}),
+      wall('south', {x:5,z:4}, {x:-5,z:4}),
+      wall('west', {x:-5,z:4}, {x:-5,z:-4})
+    ],
+    artworks: SAMPLES.map(a => ({ ...a, assetId:a.id, artist:'샘플 작품', description:'' })),
+    placements: SAMPLES.map((a, i) => ({
+      id: 'demo-'+i, artId: a.id, surfaceId: 'north', side: 1,
+      offset: 2.1 + i*2.9, height: 1.64, width: i === 2 ? 1.26 : 1.8, frame:true, caption:true
+    })),
+    appearance: {wall:'#f4f3ef', floor:'#bdbbb5', ceiling:'#f5f4ef', ambient:1.45, spot:9, spotAngle:0},
+    spawn: {x:0,z:2.45,yaw:0}
+  };
+}
+
+export function demoScene()        {
+  const scene=sampleScene();
+  scene.surfaces.push({
+    id:'entry-wing',kind:'partition',a:{x:-4.9,z:-.85},b:{x:-2.55,z:-.85},
+    thickness:.19,height:2.72,openings:[]
+  });
+  scene.placements[0].offset=2.85;
+  scene.placements[1].offset=7.12;
+  scene.placements[2]={...scene.placements[2],surfaceId:'east',offset:4.6};
+  scene.appearance={wall:'#f6f3eb',floor:'#b3ada2',ceiling:'#f8f6ef',ambient:1.54,spot:11,spotAngle:0};
+  scene.spawn={x:-1.25,z:2.55,yaw:8};
+  return scene;
+}

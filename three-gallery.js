@@ -1,0 +1,615 @@
+import * as T from 'three';
+import { EYE_HEIGHT, collides, length, onSurface, sceneBounds, surfaceAxes, walk, wallParts } from './scene.js';
+                                             
+import {downlights, finishedWall, printShadowTexture} from './gallery-finish.js';
+import {cameraObstacle, cameraSweep, makeVisitorAvatar} from './visitor-avatar.js';
+import {loadVisitorModel} from './visitor-model.js';
+
+export function photoUrl(assetId        , variant = 'display') {
+  if (document.documentElement.hasAttribute('data-static-exhibition')) {
+    return new URL('./works/'+encodeURIComponent(assetId)+'-'+variant+'.jpg',import.meta.url).href;
+  }
+  return /^sample-[123]$/.test(assetId)
+    ? '/samples/'+assetId+'-'+variant+'.jpg'
+    : '/api/assets/'+encodeURIComponent(assetId)+'/'+variant;
+}
+
+                
+                   
+                           
+                                            
+                                 
+                                
+                          
+  
+                                         
+
+function paintLine(paint                         ,text       ,y       ,width       ) {
+  const characters=Array.from(text.replace(/\s+/g,' ').trim()).slice(0,220);
+  const line=characters.join('');
+  if (paint.measureText(line).width<=width) {
+    paint.fillText(line,42,y);
+    return;
+  }
+  while (characters.length && paint.measureText(characters.join('')+'…').width>width) characters.pop();
+  paint.fillText(characters.join('').trimEnd()+'…',42,y);
+}
+
+function concreteTexture(width       , depth       ) {
+  const surface = document.createElement('canvas');
+  surface.width=surface.height=192;
+  const paint = surface.getContext('2d') ;
+  const pixels = paint.createImageData(surface.width,surface.height);
+  let seed=323;
+  for (let y=0;y<surface.height;y++) {
+    const row=y/surface.height*Math.PI*2;
+    for (let x=0;x<surface.width;x++) {
+      const col=x/surface.width*Math.PI*2;
+      const i=(y*surface.width+x)*4;
+      seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+      const grain=(seed>>>29)-3;
+      const clouds=3.5*Math.sin(col+row*2)+3*Math.cos(col*3-row)+2*Math.sin(col*7+row*3);
+      const value=246+grain+clouds;
+      pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=value;
+      pixels.data[i+3]=255;
+    }
+  }
+  paint.putImageData(pixels,0,0);
+  const texture=new T.CanvasTexture(surface);
+  texture.colorSpace=T.SRGBColorSpace;
+  texture.wrapS=texture.wrapT=T.RepeatWrapping;
+  texture.repeat.set(width/3,depth/3);
+  return texture;
+}
+
+export function mountGallery(canvas                   , data      , options        ) {
+  const renderer = new T.WebGLRenderer({canvas, antialias:true, alpha:false, powerPreference:'high-performance'});
+  renderer.outputColorSpace = T.SRGBColorSpace;
+  renderer.toneMapping = options.editor ? T.NoToneMapping : T.NeutralToneMapping;
+  const world = new T.Scene();
+  world.background = new T.Color(data.appearance.ceiling);
+  const camera = new T.PerspectiveCamera(60, 1, 0.045, 175);
+  const bounds = sceneBounds(data);
+  const sceneHeight = Math.max(2.7,...data.surfaces.filter(s => s.kind === 'wall').map(s => s.height));
+  const textures = new Map                     ();
+  const ownedTextures = new Set();
+  let disposed = false;
+  const keys = new Set        ();
+  let joystick = {x:0,y:0};
+  let active = false;
+  let modal = false;
+  let yaw = data.spawn.yaw * Math.PI / 180;
+  let pitch = 0;
+  let position = {x:data.spawn.x,z:data.spawn.z};
+  let openingPose={position,yaw,pitch};
+  let openingPlacement=options.openingPlacement;
+  let avatar             =null;
+  let fallback                                          =null;
+  let model                                                  =null;
+  let thirdPerson=false, followDistance=1;
+  const obstacles                                    =[];
+  const clearCamera=cameraSweep(obstacles);
+  const eye=new T.Vector3(), followOffset=new T.Vector3(), focus=new T.Vector3();
+  const putCamera = (dt=0) => {
+    eye.set(position.x,EYE_HEIGHT,position.z);
+    if (!thirdPerson || !avatar) {
+      camera.rotation.set(pitch,-yaw,0,'YXZ');
+      camera.position.copy(eye);
+      if (avatar) avatar.visible=false;
+      return;
+    }
+    const sine=Math.sin(yaw), cosine=Math.cos(yaw);
+    const shoulder=camera.aspect<.8?.4:.55;
+    followOffset.set(shoulder*cosine-2.8*sine,-.34,shoulder*sine+2.8*cosine);
+    const available=clearCamera(eye,followOffset);
+    followDistance=Math.min(available,T.MathUtils.damp(followDistance,1,9,dt));
+    camera.position.copy(eye).addScaledVector(followOffset,followDistance);
+    const range=4.8;
+    focus.copy(eye).add(followOffset.set(Math.cos(pitch)*sine,Math.sin(pitch),-Math.cos(pitch)*cosine).multiplyScalar(range));
+    focus.y-=.23;
+    const avatarRange=Math.hypot(eye.x-camera.position.x,eye.z-camera.position.z);
+    if (followDistance>.34) {
+      const floorAngle=Math.atan2(.02-camera.position.y,avatarRange);
+      const frameAngle=floorAngle+T.MathUtils.degToRad(camera.fov*.47);
+      const focusRange=Math.hypot(focus.x-camera.position.x,focus.z-camera.position.z);
+      const framedY=camera.position.y+focusRange*Math.tan(frameAngle);
+      const framing=1-T.MathUtils.smoothstep(Math.abs(pitch),.1,.65);
+      focus.y=T.MathUtils.lerp(focus.y,Math.min(focus.y,framedY),framing);
+    }
+    camera.lookAt(focus);
+    avatar.position.set(position.x,0,position.z);
+    avatar.rotation.y=-yaw;
+    avatar.visible=followDistance>.34;
+  };
+  putCamera();
+
+  const white = new T.MeshStandardMaterial({color:data.appearance.wall,roughness:.92,vertexColors:!options.editor});
+  const floor = new T.MeshStandardMaterial({color:data.appearance.floor, roughness:0.93});
+  const ceiling = new T.MeshStandardMaterial({color:data.appearance.ceiling, roughness:0.92});
+  const frame = new T.MeshStandardMaterial({color:0x242623, roughness:0.77});
+  const frameEdge = options.editor ? .028 : .014;
+
+  const roomWidth = bounds.maxX-bounds.minX;
+  const roomDepth = bounds.maxZ-bounds.minZ;
+  const center = {x:(bounds.maxX+bounds.minX)/2,z:(bounds.maxZ+bounds.minZ)/2};
+  const captionFont=getComputedStyle(document.documentElement).getPropertyValue('--gallery-font').trim() || 'system-ui, sans-serif';
+  if (!options.editor) {
+    floor.map=concreteTexture(roomWidth,roomDepth);
+    floor.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+    ownedTextures.add(floor.map);
+  }
+  const physicalFloor = new T.Mesh(new T.PlaneGeometry(roomWidth,roomDepth),floor);
+  physicalFloor.position.set(center.x,0,center.z);
+  physicalFloor.rotation.x = -Math.PI/2;
+  world.add(physicalFloor);
+  const top = new T.Mesh(new T.PlaneGeometry(roomWidth,roomDepth),ceiling);
+  top.position.set(center.x,sceneHeight,center.z);
+  top.rotation.x = Math.PI/2;
+  world.add(top);
+
+  if (options.editor) {
+    const grid = new T.GridHelper(1,26,0x817e77,0x817e77);
+    grid.position.set(center.x,0.002,center.z);
+    grid.scale.set(roomWidth,1,roomDepth);
+    grid.material.transparent = true;
+    grid.material.opacity = 0.12;
+    world.add(grid);
+  } else {
+    const lamps=downlights(data,sceneHeight);
+    if (lamps) world.add(lamps);
+  }
+
+  world.add(new T.HemisphereLight(0xfffdfa,0xd5cbbd,data.appearance.ambient*(options.editor?1:.82)));
+  const ceilingLight = new T.DirectionalLight(0xfff6e8,options.editor?.65:.34);
+  ceilingLight.position.set(4,8,3);
+  world.add(ceilingLight);
+
+  const shadowRamp = new T.DataTexture(new Uint8Array([
+    255,255,255,0, 255,255,255,62, 255,255,255,164, 255,255,255,255
+  ]),1,4);
+  shadowRamp.magFilter=T.LinearFilter;
+  shadowRamp.needsUpdate=true;
+  ownedTextures.add(shadowRamp);
+  const contact = new T.MeshBasicMaterial({color:0x322e29,map:shadowRamp,transparent:true,opacity:.16,depthWrite:false,
+    polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+  for (const surface of data.surfaces) {
+    const {tangent} = surfaceAxes(surface);
+    const rotation = -Math.atan2(tangent.z,tangent.x);
+    const works=data.placements.filter(p=>p.surfaceId===surface.id);
+    for (const part of wallParts(surface)) {
+      const width = part.to-part.from;
+      const height = part.top-part.bottom;
+      if (width < 0.00001 || height < 0.00001) continue;
+      const p = onSurface(surface,(part.from+part.to)/2);
+      const geometry=options.editor ? new T.BoxGeometry(width,height,surface.thickness) :
+        finishedWall(surface,part,works,data.appearance.spot,data.appearance.spotAngle);
+      const wall = new T.Mesh(geometry,white);
+      wall.position.set(p.x,(part.top+part.bottom)/2,p.z);
+      wall.rotation.y = rotation;
+      world.add(wall);
+      if (!options.editor) obstacles.push(cameraObstacle(surface,part));
+      if (!options.editor && part.bottom===0) {
+        for (const side of [1,-1]) {
+          const outline=onSurface(surface,(part.from+part.to)/2,side*(surface.thickness/2+.13));
+          const shadow=new T.Mesh(new T.PlaneGeometry(width,.27),contact);
+          shadow.position.set(outline.x,.002,outline.z);
+          shadow.rotation.set(-Math.PI/2,rotation+(side===-1?Math.PI:0),0,'YXZ');
+          shadow.raycast=()=>{};
+          world.add(shadow);
+        }
+      }
+    }
+  }
+
+  const far = new T.MeshBasicMaterial({color:0x9d9c95});
+  const loader = new T.TextureLoader();
+  const ray = new T.Raycaster();
+  const visibleArtwork = [];
+  const touch = matchMedia('(pointer:coarse)');
+  const lightCandidates = [];
+  const printShadow = !options.editor && data.placements.length ?
+    new T.MeshBasicMaterial({color:0x3d352d,map:printShadowTexture(),transparent:true,
+      opacity:.24,depthWrite:false,toneMapped:false}) : null;
+  if (printShadow?.map) ownedTextures.add(printShadow.map);
+  for (const p of data.placements) {
+    const surface = data.surfaces.find(s => s.id === p.surfaceId);
+    const art = data.artworks.find(a => a.id === p.artId);
+    if (!surface || !art || length(surface) < 0.01) continue;
+    const {tangent} = surfaceAxes(surface);
+    const rotation = -Math.atan2(tangent.z,tangent.x)+(p.side===-1?Math.PI:0);
+    const depth = surface.thickness/2;
+    const pt = onSurface(surface,p.offset,p.side*(depth+0.035));
+    const height = p.width*art.pixelHeight/art.pixelWidth;
+    const picture = new T.Mesh(new T.PlaneGeometry(p.width,height),new T.MeshBasicMaterial({color:0xffffff, toneMapped:false}));
+    picture.position.set(pt.x,p.height,pt.z);
+    picture.rotation.y = rotation;
+    picture.userData = {art,placementId:p.id};
+    picture.material.color.set(far.color);
+    world.add(picture);
+    visibleArtwork.push(picture);
+    if (printShadow && p.height>height/2+.11 &&
+      wallParts(surface).some(part=>part.bottom===0 &&
+        p.offset-p.width/2-.07>=part.from && p.offset+p.width/2+.07<=part.to)) {
+      const behind=onSurface(surface,p.offset,p.side*(depth+.005));
+      const print=new T.Mesh(new T.PlaneGeometry(p.width+.14,height+.16),printShadow);
+      print.position.set(behind.x,p.height-.023,behind.z);
+      print.rotation.y=rotation;
+      print.raycast=()=>{};
+      world.add(print);
+    }
+    if (p.frame) {
+      const fpt = onSurface(surface,p.offset,p.side*(depth+0.014));
+      const moulding = new T.Mesh(new T.BoxGeometry(p.width+2*frameEdge,height+2*frameEdge,0.035),frame);
+      moulding.position.set(fpt.x,p.height,fpt.z);
+      moulding.rotation.y = rotation;
+      world.add(moulding);
+    }
+    if (p.caption) {
+      const sheet = document.createElement('canvas');
+      sheet.width = 1024;
+      sheet.height = art.description?340: art.artist?265:190;
+      const paint = sheet.getContext('2d') ;
+      paint.fillStyle = '#faf9f5';
+      paint.fillRect(0,0,sheet.width,sheet.height);
+      paint.fillStyle = '#161715';
+      paint.font = '650 90px '+captionFont;
+      paintLine(paint,art.title,125,940);
+      if (art.artist) {
+        paint.font = '500 71px '+captionFont;
+        paintLine(paint,art.artist,218,940);
+      }
+      if (art.description) {
+        paint.fillStyle = '#35352f';
+        paint.font = '500 70px '+captionFont;
+        paintLine(paint,art.description,art.artist?300:226,940);
+      }
+      const texture = new T.CanvasTexture(sheet);
+      texture.colorSpace = T.SRGBColorSpace;
+      texture.anisotropy = Math.min(12,renderer.capabilities.getMaxAnisotropy());
+      ownedTextures.add(texture);
+      const pictureBottom = p.height-height/2;
+      const captionGap = options.editor ? .045 : .085+(p.frame ? frameEdge : 0);
+      const captionScale = options.editor ? 1 : .41;
+      const available = Math.max(.01,pictureBottom-captionGap-.01);
+      const tagWidth = Math.min(.91*captionScale,p.width*captionScale,available*sheet.width/sheet.height);
+      const tagHeight=tagWidth*sheet.height/sheet.width;
+      const tag = new T.Mesh(new T.PlaneGeometry(tagWidth,tagHeight),new T.MeshBasicMaterial({map:texture,toneMapped:false}));
+      const labelOffset=options.editor?p.offset:p.offset-p.side*(p.width-tagWidth)/2;
+      const labelPoint = onSurface(surface,labelOffset,p.side*(depth+0.014));
+      tag.position.set(labelPoint.x,Math.max(tagHeight/2+.01,pictureBottom-captionGap-tagHeight/2),labelPoint.z);
+      tag.rotation.y = rotation;
+      tag.userData={art,placementId:p.id};
+      world.add(tag);
+    }
+    lightCandidates.push({p,surface,pt});
+  }
+
+  // Visitor lighting is fixed in the wall finish. The editor retains its local work lights.
+  const lightSlots = Array.from({length:options.editor?Math.min(4,lightCandidates.length):0},() => {
+    const spot = new T.SpotLight(0xfff5e6,data.appearance.spot,7,.48,.85,2);
+    world.add(spot,spot.target);
+    return spot;
+  });
+  let lastUpdate = -Infinity;
+  let lastNearbyCheck = -Infinity;
+  let nearbyPlacement              = null;
+  const projection = new T.Vector3();
+  const direction = new T.Vector3();
+  const sightOrigin = new T.Vector3();
+  function restorePose(next                ,angle       ,tilt=0) {
+    blur();
+    drag=null;
+    position=next;
+    yaw=angle;
+    pitch=tilt;
+    followDistance=1;
+    putCamera();
+    lastUpdate=-Infinity;
+    lastNearbyCheck=-Infinity;
+    nearbyPlacement=null;
+    options.onNearby?.(null);
+  }
+  function jumpToArtwork(artId       , placementId        ) {
+    world.updateMatrixWorld(true);
+    for (const {p,surface} of lightCandidates) {
+      if (p.artId!==artId || (placementId && p.id!==placementId)) continue;
+      const picture = visibleArtwork.find(item=>item.userData.placementId===p.id) ;
+      const halfAngle = Math.tan(T.MathUtils.degToRad(camera.fov/2));
+      const artworkHeight = (picture.geometry                   ).parameters.height;
+      const fitDistance = Math.max(p.width/camera.aspect,artworkHeight)*.65/halfAngle;
+      const preferred = Math.min(5.5,Math.max(1.45,fitDistance));
+      for (const distance of [preferred,preferred*.8,1.2,.85,.55,.32]) {
+        for (const offset of [0,.42,-.42,.84,-.84]) {
+          const next = onSurface(surface,p.offset+offset,p.side*(surface.thickness/2+distance));
+          if (next.x<=bounds.minX || next.x>=bounds.maxX || next.z<=bounds.minZ || next.z>=bounds.maxZ ||
+            collides(next,data.surfaces)) continue;
+          sightOrigin.set(next.x,EYE_HEIGHT,next.z);
+          direction.subVectors(picture.position,sightOrigin).normalize();
+          ray.set(sightOrigin,direction);
+          const hit = ray.intersectObjects(world.children,false).find(contact=>contact.object instanceof T.Mesh);
+          if (hit?.object!==picture) continue;
+          restorePose(next,Math.atan2(direction.x,-direction.z),Math.asin(direction.y));
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+  function updateNearby(now       ) {
+    if (!options.onNearby || !touch.matches || !active || modal || now-lastNearbyCheck<120) return;
+    lastNearbyCheck=now;
+    camera.updateMatrixWorld();
+    const candidates = [];
+    for (const picture of visibleArtwork) {
+      const distance = eye.distanceTo(picture.position);
+      if (distance>(picture.userData.placementId===nearbyPlacement?2.8:2.45)) continue;
+      projection.copy(picture.position).project(camera);
+      if (Math.abs(projection.x)>.93 || Math.abs(projection.y)>.94 || Math.abs(projection.z)>1) continue;
+      candidates.push({picture,score:distance + .9*Math.hypot(projection.x,projection.y) -
+        (picture.userData.placementId===nearbyPlacement?.20:0)});
+    }
+    candidates.sort((a,b)=>a.score-b.score);
+    const visible = candidates.find(({picture})=>{
+      direction.subVectors(picture.position,camera.position).normalize();
+      ray.set(camera.position,direction);
+      return ray.intersectObjects(world.children,false).find(hit=>hit.object instanceof T.Mesh)?.object===picture;
+    })?.picture;
+    const next = visible?.userData.placementId ?? null;
+    if (next===nearbyPlacement) return;
+    nearbyPlacement=next;
+    options.onNearby(visible?.userData.art ?? null);
+  }
+  const textureLimit = touch.matches ? 12 : 24;
+  function loadPhoto(key       ,assetId       ,variant                    ) {
+    const slot             ={map:null};
+    textures.set(key,slot);
+    loader.load(photoUrl(assetId,variant), (texture          ) => {
+      if (disposed || textures.get(key)!==slot) { texture.dispose(); return; }
+      const limit=Math.min(touch.matches?2048:3000,renderer.capabilities.maxTextureSize);
+      const source=texture.image                    ;
+      const dimension=Math.max(source.naturalWidth,source.naturalHeight);
+      if (dimension>limit) {
+        const reduced=document.createElement('canvas');
+        reduced.width=Math.max(1,Math.round(source.naturalWidth*limit/dimension));
+        reduced.height=Math.max(1,Math.round(source.naturalHeight*limit/dimension));
+        const paint=reduced.getContext('2d') ;
+        paint.imageSmoothingQuality='high';
+        paint.drawImage(source,0,0,reduced.width,reduced.height);
+        texture.image=reduced;
+      }
+      texture.colorSpace=T.SRGBColorSpace;
+      texture.anisotropy=Math.min(12,renderer.capabilities.getMaxAnisotropy());
+      texture.needsUpdate=true;
+      slot.map=texture;
+    },undefined,()=>{if (!disposed && textures.get(key)===slot && variant==='texture') options.onTextureError();});
+  }
+  function updateResources(now       ) {
+    if (now-lastUpdate < 330) return;
+    lastUpdate = now;
+    const dist = (o                    ) => Math.hypot(position.x-o.x,position.z-o.z);
+    const nearby = [...visibleArtwork].sort((a,b) => dist(a.position)-dist(b.position))
+      .filter(pic => dist(pic.position) < 12).slice(0,textureLimit);
+    const wanted=new Map                                                     ();
+    const nearbyIds=new Set        ();
+    for (const pic of nearby) {
+      const {assetId}=pic.userData.art;
+      wanted.set('texture:'+assetId,{assetId,variant:'texture'});
+      if (dist(pic.position)<4.5) nearbyIds.add(assetId);
+    }
+    if (!options.editor) {
+      for (const assetId of [...nearbyIds].slice(0,touch.matches?1:2)) {
+        wanted.set('display:'+assetId,{assetId,variant:'display'});
+      }
+    }
+    for (const [key,slot] of textures) if (!wanted.has(key)) {
+      slot.map?.dispose();
+      textures.delete(key);
+    }
+    for (const pic of visibleArtwork) {
+      const {assetId}=pic.userData.art;
+      const map=textures.get('display:'+assetId)?.map ?? textures.get('texture:'+assetId)?.map ?? null;
+      if (pic.material.map!==map) {
+        pic.material.map=map;
+        pic.material.color.set(map ? 0xffffff : far.color);
+        pic.material.needsUpdate = true;
+      }
+    }
+    for (const [key,{assetId,variant}] of wanted) if (!textures.has(key)) loadPhoto(key,assetId,variant);
+    if (!lightSlots.length) return;
+    const nearest = [...lightCandidates].sort((a,b)=>dist(a.pt)-dist(b.pt));
+    lightSlots.forEach((spot,i) => {
+      const {surface,p} = nearest[i];
+      const across = onSurface(surface,p.offset,p.side*(surface.thickness/2+1.5));
+      spot.position.set(across.x,Math.min(sceneHeight-.08,surface.height-.08),across.z);
+      const target = onSurface(surface,p.offset+Math.tan(data.appearance.spotAngle*Math.PI/180)*0.7,p.side*surface.thickness/2);
+      spot.target.position.set(target.x,p.height,target.z);
+      spot.target.updateMatrixWorld();
+    });
+  }
+
+  const mouseLike = (event              ) => event.pointerType === 'mouse' || event.pointerType === 'pen';
+  let drag                                                     = null;
+  const look = (dx       ,dy       ) => {
+    yaw += dx*0.0027;
+    if (options.editor) pitch = Math.min(1.35,Math.max(-1.35,pitch-dy*0.0027));
+    putCamera();
+  };
+  const pointerDown = (event              ) => {
+    if (!active || modal || event.button !== 0) return;
+    drag = {id:event.pointerId,x:event.clientX,y:event.clientY,distance:0};
+    if (document.pointerLockElement !== canvas) canvas.setPointerCapture(event.pointerId);
+  };
+  const pointerMove = (event             ) => {
+    if (!active || modal) return;
+    if (document.pointerLockElement === canvas && mouseLike(event)) {
+      look(event.movementX,event.movementY);
+      return;
+    }
+    if (drag?.id !== event.pointerId) return;
+    const dx=event.clientX-drag.x, dy=event.clientY-drag.y;
+    drag.distance += Math.hypot(dx,dy);
+    drag.x=event.clientX;
+    drag.y=event.clientY;
+    look(dx,dy);
+  };
+  const pick = (x       ,y       ) => {
+    ray.setFromCamera(new T.Vector2(x,y),camera);
+    const contacts = ray.intersectObjects(world.children, false);
+    const hit = contacts.find(contact => contact.object instanceof T.Mesh);
+    if (hit?.object.userData.art && hit.distance <= 12) {
+      options.onArt(hit.object.userData.art,hit.object.userData.placementId);
+      return true;
+    }
+    return false;
+  };
+  const pointerUp = (event             ) => {
+    if (!active || modal || drag?.id !== event.pointerId) return;
+    const same = drag.distance < 6;
+    drag = null;
+    if (!same) return;
+    const bounds = canvas.getBoundingClientRect();
+    if (document.pointerLockElement === canvas) pick(0,0);
+    else pick((event.clientX-bounds.left)/bounds.width*2-1,-(event.clientY-bounds.top)/bounds.height*2+1);
+  };
+  const locked = () => options.onLock(document.pointerLockElement === canvas);
+  const down = (e              ) => {
+    if (!active || modal || e.metaKey || e.ctrlKey ||
+      !['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code) ||
+      e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    e.preventDefault();
+    keys.add(e.code);
+  };
+  const up = (e              ) => keys.delete(e.code);
+  const blur = () => { keys.clear(); joystick={x:0,y:0}; };
+  const cancel = () => { drag=null; };
+  const resize = () => {
+    const {clientWidth:w,clientHeight:h} = canvas;
+    if (!w || !h) return;
+    const pixelBudget=touch.matches?1_700_000:3_000_000;
+    renderer.setPixelRatio(Math.min(devicePixelRatio,touch.matches?2.25:2,Math.sqrt(pixelBudget/(w*h))));
+    renderer.setSize(w,h,false);
+    camera.aspect = w/h;
+    if (!options.editor) camera.fov=T.MathUtils.lerp(54,70,T.MathUtils.clamp((1.1-camera.aspect)/.65,0,1));
+    camera.updateProjectionMatrix();
+    if (openingPlacement) {
+      const first=data.placements.find(placement=>placement.id===openingPlacement);
+      openingPlacement=undefined;
+      if (first && jumpToArtwork(first.artId,first.id)) openingPose={position,yaw,pitch};
+    }
+  };
+  const observer = new ResizeObserver(resize);
+  observer.observe(canvas);
+  resize();
+  canvas.addEventListener('pointerdown',pointerDown);
+  canvas.addEventListener('pointermove',pointerMove);
+  canvas.addEventListener('pointerup',pointerUp);
+  canvas.addEventListener('pointercancel',cancel);
+  document.addEventListener('pointerlockchange',locked);
+  window.addEventListener('keydown',down);
+  window.addEventListener('keyup',up);
+  window.addEventListener('blur',blur);
+  let previous=performance.now();
+  let fpsStamp=0;
+  renderer.setAnimationLoop((now       ) => {
+    const dt=Math.min((now-previous)/1000,0.045);
+    previous=now;
+    if (active && !modal) {
+      const previousPosition=position;
+      const lateral = Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+joystick.x;
+      const forward = Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'))-joystick.y;
+      yaw += (Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft')))*dt*1.9;
+      const speed=dt*2.35/Math.max(1,Math.hypot(lateral,forward));
+      if (lateral || forward) position=walk(position,{
+        x:(Math.cos(yaw)*lateral+Math.sin(yaw)*forward)*speed,
+        z:(Math.sin(yaw)*lateral-Math.cos(yaw)*forward)*speed
+      },data.surfaces,bounds);
+      putCamera(dt);
+      if (thirdPerson) (model??fallback)?.step(dt,Math.hypot(position.x-previousPosition.x,position.z-previousPosition.z));
+    }
+    if (!active && now-fpsStamp < 110) return;
+    fpsStamp=now;
+    updateResources(now);
+    renderer.render(world,camera);
+    updateNearby(now);
+  });
+  return {
+    enable(value        ) {
+      active=value;
+      if (!value) {
+        blur();
+        drag=null;
+        nearbyPlacement=null;
+        options.onNearby?.(null);
+      }
+    },
+    pause(value        ) {
+      modal=value;
+      if (value) {
+        blur();
+        drag=null;
+        if (document.pointerLockElement===canvas) document.exitPointerLock();
+      }
+    },
+    lock() {
+      if (matchMedia('(pointer:coarse)').matches || !canvas.requestPointerLock) return;
+      try { canvas.requestPointerLock()?.catch?.(()=>{}); } catch { /* Drag controls remain available. */ }
+    },
+    stick(x       ,y       ) { joystick={x,y}; },
+    setThirdPerson(value        ) {
+      if (options.editor || thirdPerson===value) return;
+      if (value && !avatar) {
+        avatar=new T.Group();
+        world.add(avatar);
+        const visitor=avatar;
+        loadVisitorModel().then(loaded=>{
+          if (disposed) {loaded.dispose();return;}
+          model=loaded;
+          visitor.add(loaded.group);
+        }).catch(()=>{
+          if (disposed) return;
+          fallback=makeVisitorAvatar();
+          visitor.add(fallback.group);
+        });
+      }
+      thirdPerson=value;
+      followDistance=1;
+      nearbyPlacement=null;
+      options.onNearby?.(null);
+      putCamera();
+    },
+    jumpToArtwork,
+    jumpToDoor(door               ) {
+      if (collides(door,data.surfaces)) return false;
+      restorePose({x:door.x,z:door.z},T.MathUtils.degToRad(door.yaw));
+      return true;
+    },
+    reset() { restorePose(openingPose.position,openingPose.yaw,openingPose.pitch); },
+    dispose() {
+      disposed=true;
+      model?.dispose();
+      renderer.setAnimationLoop(null);
+      observer.disconnect();
+      window.removeEventListener('keydown',down);
+      window.removeEventListener('keyup',up);
+      window.removeEventListener('blur',blur);
+      document.removeEventListener('pointerlockchange',locked);
+      canvas.removeEventListener('pointerdown',pointerDown);
+      canvas.removeEventListener('pointermove',pointerMove);
+      canvas.removeEventListener('pointerup',pointerUp);
+      canvas.removeEventListener('pointercancel',cancel);
+      if (document.pointerLockElement===canvas) document.exitPointerLock();
+      for (const slot of textures.values()) slot.map?.dispose();
+      for (const tex of ownedTextures) tex.dispose();
+      const materials = new Set([white,floor,ceiling,frame,far,contact]);
+      const geometries = new Set                  ();
+      world.traverse((obj       ) => {
+        if (obj instanceof T.InstancedMesh) obj.dispose();
+        if (obj.geometry) geometries.add(obj.geometry);
+        if (obj.material) materials.add(obj.material);
+      });
+      for (const geometry of geometries) geometry.dispose();
+      for (const material of materials) material.dispose();
+      renderer.dispose();
+    }
+  };
+}

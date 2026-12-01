@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ko" data-static-exhibition>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="./exhibition.webmanifest">
+  <link rel="apple-touch-icon" href="./icons/exhibition-180.png">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="브라우저에서 공간을 걸으며 작품을 감상하는 3D 사진전">
+  <title>《사라지는 것들》</title>
+  <link rel="stylesheet" href="./gallery.css">
+  <script type="importmap">{"imports":{"react":"./vendor/react.mjs","react-dom/client":"./vendor/react-dom.mjs","three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+  <div id="root"><main class="loading" role="status">전시를 불러오는 중입니다.</main></div>
+  <script type="module" src="./exhibition.js"></script>
+</body>
+</html>
