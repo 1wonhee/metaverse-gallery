@@ -48,25 +48,57 @@ h1,h2,h3,p{margin:0}
 .webgl-message{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:8px;text-align:center;padding:15px}
 .texture-note{position:absolute;bottom:12px;left:12px;background:#e9e8dd;padding:8px;font-size:11px}
 .work-dialog{
-  border:1px solid var(--line);border-radius:10px;padding:0;width:min(1130px,94vw);
-  max-width:none;max-height:94svh;overflow:hidden;background:var(--page);color:var(--ink)
+  --work-line:#ffffff24;
+  border:1px solid var(--work-line);border-radius:12px;padding:0;width:min(1180px,94vw);
+  height:min(880px,90dvh);max-width:none;max-height:none;overflow:hidden;background:#1b1b19;color:#f4f2ed
 }
-.work-dialog::backdrop{background:#22271fe0;backdrop-filter:blur(3px)}
-.work-detail{display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,32%);max-height:calc(94svh - 2px);overflow:auto;overscroll-behavior:contain}
-.work-picture{display:grid;place-items:center;background:#e6e5dc;padding:clamp(8px,2vw,28px);min-height:28vh}
-.work-picture img{width:auto;height:auto;max-width:100%;max-height:78svh;object-fit:contain}
+.work-dialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr)}
+.work-dialog::backdrop{background:#171714db;backdrop-filter:blur(3px)}
+.work-toolbar{
+  display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:8px;
+  padding:max(6px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 6px max(12px,env(safe-area-inset-left));
+  border-bottom:1px solid var(--work-line)
+}
+.work-navigation{grid-column:2;grid-row:1;justify-self:center;display:flex;align-items:center;gap:8px}
+.work-toolbar button{
+  display:grid;place-items:center;width:44px;height:44px;padding:0;color:inherit;
+  background:transparent;border:1px solid transparent;border-radius:50%;cursor:pointer
+}
+.work-toolbar button:hover:not([aria-disabled="true"]){background:#ffffff13;border-color:var(--work-line)}
+.work-toolbar button[aria-disabled="true"]{opacity:.35;cursor:default}
+.work-toolbar button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+.work-close{grid-column:3;grid-row:1}
+.work-position{min-width:48px;text-align:center;color:#cfccc4;font-variant-numeric:tabular-nums}
+.work-detail{
+  display:grid;grid-template-columns:minmax(0,1fr) clamp(235px,29%,330px);
+  grid-template-rows:minmax(0,1fr);min-height:0;overscroll-behavior:contain
+}
+.work-picture{
+  display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;
+  min-height:0;min-width:0;padding:clamp(12px,3vw,42px);background:#141412
+}
+.work-picture img{display:block;width:100%;height:100%;min-width:0;min-height:0;object-fit:contain}
 .work-picture.swipeable{touch-action:pan-y pinch-zoom;user-select:none}
-.work-copy{position:relative;padding:50px 20px 27px;overflow-wrap:anywhere}
-.work-navigation{display:flex;align-items:center;gap:8px;margin:0 0 14px}
-.work-navigation button{display:grid;place-items:center;width:44px;height:44px;padding:0;color:inherit;
-  background:transparent;border:1px solid currentColor;border-radius:50%;cursor:pointer}
-.work-navigation button[aria-disabled="true"]{opacity:.35;cursor:default}
-.work-navigation button:focus-visible{outline:2px solid currentColor;outline-offset:3px}
-.work-position{min-width:48px;text-align:center;font-variant-numeric:tabular-nums}
-.work-copy h2{font-weight:650;font-size:clamp(28px,3.1vw,44px);line-height:1.16;letter-spacing:-.03em}
-.work-artist{margin:9px 0 0;color:var(--muted);font-size:16px}
-.work-description{margin-top:16px;white-space:pre-wrap;font-size:18px;line-height:1.6}
-.icon-button{position:absolute;z-index:1;right:10px;top:10px;display:grid;place-items:center;background:var(--white);border:1px solid var(--line);width:44px;height:44px;border-radius:100%;font-size:23px}
+.work-copy{
+  min-width:0;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;
+  border-inline-start:1px solid var(--work-line);padding:clamp(19px,4vw,42px) clamp(16px,3vw,32px)
+}
+.work-copy h2{font-weight:600;font-size:clamp(22px,2.6vw,35px);line-height:1.23;letter-spacing:-.02em}
+.work-artist{margin:9px 0 0;color:#c8c5bc;font-size:14px}
+.work-description{margin-top:17px;white-space:pre-wrap;color:#e2e0d8;font-size:16px;line-height:1.65}
+@media (max-width:680px) and (orientation:portrait){
+  .work-dialog{inset:0;width:100%;height:100dvh;margin:0;border:0;border-radius:0}
+  .work-detail{grid-template-columns:minmax(0,1fr);grid-template-rows:59dvh auto;align-content:start;overflow:auto}
+  .work-picture{padding:12px max(12px,env(safe-area-inset-right)) 12px max(12px,env(safe-area-inset-left))}
+  .work-copy{overflow:visible;border-inline-start:0;border-top:1px solid var(--work-line);
+    padding:18px max(18px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
+}
+@media (max-height:540px) and (orientation:landscape) and (pointer:coarse){
+  .work-dialog{inset:0;width:100%;height:100dvh;margin:0;border:0;border-radius:0}
+  .work-detail{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);
+    padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+  .work-copy{padding:16px 18px}
+}
 .no-exhibition,.login-panel{max-width:680px;padding:10vh 26px;margin:0 auto}
 .no-exhibition h1,.login-panel h1{margin:12px 0 18px}
 .no-exhibition .actions{margin-top:18px;display:flex;gap:6px;flex-wrap:wrap}
@@ -149,14 +181,6 @@ legend{font-size:11px;padding:0 3px}
   .inspector{border-left:0;border-top:1px solid var(--line)}
   .studio-brand>span,.draft-state,.studio-brand .brand>span:nth-child(2){display:none}
   .studio-actions .quiet,.studio-actions .secondary,.studio-actions .primary{padding-inline:8px}
-  .work-dialog{width:100%;max-width:100%;max-height:100dvh;margin:0;inset:0;border:0;border-radius:0}
-  .work-detail{grid-template-columns:minmax(0,1fr);max-height:100dvh}
-  .work-picture{min-height:0;padding:12px}
-  .work-picture img{max-height:69dvh}
-  .work-copy{padding:17px 18px max(22px,env(safe-area-inset-bottom));}
-  .work-copy h2{font-size:32px}
-  .work-description{margin-top:9px}
-  .icon-button{top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right))}
   .plan-settings .check{display:none}
   .editor-canvas{height:clamp(252px,43vh,340px)}
 }
@@ -178,27 +202,6 @@ legend{font-size:11px;padding:0 3px}
 /* Visitor controls sit over the gallery only while walking on a touch screen. */
 .nearby-work{display:none}
 @media (max-width:950px) and (pointer:coarse){
-  .viewer .work-dialog{
-    inset:0;width:100%;max-width:100%;margin:0;max-height:100dvh;
-    border:0;border-radius:0;background:#171916;color:#f6f5ee;
-  }
-  .viewer .work-detail{
-    grid-template-columns:minmax(0,1fr);align-content:start;
-    min-height:100dvh;max-height:100dvh;
-    padding:max(60px,calc(env(safe-area-inset-top) + 52px))
-      max(14px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom))
-      max(14px,env(safe-area-inset-left));
-  }
-  .viewer .work-dialog .icon-button{
-    color:#f6f5ee;background:#2c3029;border-color:#ffffff32;
-    top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));
-  }
-  .viewer .work-picture{min-height:0;padding:0;background:transparent}
-  .viewer .work-picture img{width:100%;height:auto;max-height:66dvh}
-  .viewer .work-copy{padding:22px 5px 0;width:min(100%,650px);justify-self:center}
-  .viewer .work-copy h2{font-size:clamp(30px,7.7vw,42px)}
-  .viewer .work-copy .work-artist{color:#c4c6bc;margin-top:6px}
-  .viewer .work-copy .work-description{color:#edeee7;font-size:19px}
   .viewer.is-walking .viewport canvas:focus{outline:0}
   .viewer.is-walking .viewport-tools button,.nearby-work-button{
     border-radius:100px;
@@ -308,13 +311,7 @@ legend{font-size:11px;padding:0 3px}
   .viewer.is-walking .viewer-panel{width:min(310px,46vw);max-height:min(55dvh,calc(100dvh - 133px))}
   .viewer.is-walking .joystick{width:70px;height:70px}
   .viewer.is-walking .nearby-work{left:calc(var(--viewer-left) + 82px);right:calc(var(--viewer-right) + 56px);bottom:var(--viewer-bottom)}
-  .viewer .work-detail{
-    grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);min-height:0;
-    padding:48px var(--viewer-right,14px) var(--viewer-bottom,12px) var(--viewer-left,14px);
-  }
-  .viewer .work-picture img{max-height:calc(100dvh - 65px)}
-  .viewer .work-copy{padding:0 12px}
-  .viewer .work-copy h2{font-size:clamp(22px,4vw,34px)}
+
 }
 
 .exhibition-entrance{

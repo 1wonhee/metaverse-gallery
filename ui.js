@@ -31,13 +31,16 @@ export function Loading() {
 function WorkImage({art}          ) {
   const [failed,setFailed] = useState(false);
   return failed ? h('p',{role:'alert'},'이미지를 불러오지 못했습니다.') :
-    h('img',{src:photoUrl(art.assetId),alt:art.title,draggable:false,onError:()=>setFailed(true)});
+    h('img',{src:photoUrl(art.assetId),alt:art.title,width:art.pixelWidth,height:art.pixelHeight,
+      draggable:false,onError:()=>setFailed(true)});
 }
 
 function WorkDialog({art,index,total,onStep,onClose}  
                                                                               
  ) {
   const ref = useRef                        (null);
+  const detail = useRef                     (null);
+  const copy = useRef                     (null);
   const swipe = useRef                                    (null);
   const canBrowse=total>1 && index>=0;
   useEffect(() => {
@@ -49,6 +52,10 @@ function WorkDialog({art,index,total,onStep,onClose}
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({preventScroll:true});
     };
   },[]);
+  useEffect(()=>{
+    if (detail.current) detail.current.scrollTop=0;
+    if (copy.current) copy.current.scrollTop=0;
+  },[index]);
   const swipeStart=(event             )=>{
     if (!canBrowse || event.pointerType!=='touch') return;
     swipe.current=event.isPrimary?{id:event.pointerId,x:event.clientX,y:event.clientY}:null;
@@ -69,17 +76,19 @@ function WorkDialog({art,index,total,onStep,onClose}
       event.stopPropagation();
       if (!event.repeat) onStep(event.key==='ArrowLeft'?-1:1);
     }},
-    h('button',{className:'icon-button',autoFocus:true,onClick:onClose,'aria-label':'작품 감상 닫기'},'×'),
-    h('div',{className:'work-detail'},
+    h('header',{className:'work-toolbar'},
+      canBrowse && h('nav',{className:'work-navigation','aria-label':'작품 이동'},
+        h('button',{type:'button','aria-label':'이전 작품','aria-disabled':index===0,onClick:()=>onStep(-1)},
+          h(ViewerIcon,{name:'previous'})),
+        h('span',{className:'work-position',role:'status','aria-atomic':true},`${index+1} / ${total}`),
+        h('button',{type:'button','aria-label':'다음 작품','aria-disabled':index===total-1,onClick:()=>onStep(1)},
+          h(ViewerIcon,{name:'next'}))),
+      h('button',{type:'button',className:'work-close',autoFocus:true,onClick:onClose,
+        'aria-label':'작품 감상 닫기'},h(ViewerIcon,{name:'close'}))),
+    h('div',{className:'work-detail',ref:detail},
       h('div',{className:`work-picture${canBrowse?' swipeable':''}`,onPointerDown:swipeStart,onPointerUp:swipeEnd,
         onPointerCancel:()=>{swipe.current=null;}},h(WorkImage,{key:art.assetId,art})),
-      h('div',{className:'work-copy'},
-        canBrowse && h('nav',{className:'work-navigation','aria-label':'작품 이동'},
-          h('button',{type:'button','aria-label':'이전 작품','aria-disabled':index===0,onClick:()=>onStep(-1)},
-            h(ViewerIcon,{name:'previous'})),
-          h('span',{className:'work-position',role:'status','aria-atomic':true},`${index+1} / ${total}`),
-          h('button',{type:'button','aria-label':'다음 작품','aria-disabled':index===total-1,onClick:()=>onStep(1)},
-            h(ViewerIcon,{name:'next'}))),
+      h('div',{className:'work-copy',ref:copy},
         h('h2',{id:'work-title'},art.title),
         art.artist && h('p',{className:'work-artist'},art.artist),
         art.description && h('p',{className:'work-description'},art.description)
@@ -194,6 +203,7 @@ const viewerIcon={
   exit:'M10 3H4v18h6m5-9H8m7 0 3-3m-3 3 3 3m3-3h-3',
   previous:'m14 6-6 6 6 6',
   next:'m10 6 6 6-6 6',
+  close:'m6 6 12 12 M18 6 6 18',
 };
 
 function ViewerIcon({name}                               ) {
