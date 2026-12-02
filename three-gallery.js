@@ -21,7 +21,7 @@ export function photoUrl(assetId        , variant = 'display') {
                                             
                                               
                                                     
-                                                         
+                                                                        
                                 
                                       
                           
@@ -239,7 +239,7 @@ export function mountGallery(canvas                   , data      , options     
   const loader = new T.TextureLoader();
   const ray = new T.Raycaster();
   const visibleArtwork                                               = [];
-  const captionHints                                  =[];
+  const captionHints=new Map                                        ();
   const captionOutline=options.editor?null:new T.LineBasicMaterial({color:0x4d594e,transparent:true,opacity:.66,
     depthWrite:false,toneMapped:false});
   const touch = matchMedia('(pointer:coarse)');
@@ -336,7 +336,7 @@ export function mountGallery(canvas                   , data      , options     
         const outline=new T.LineLoop(geometry,captionOutline);
         outline.visible=false;
         tag.add(outline);
-        captionHints.push({tag,outline});
+        captionHints.set(p.id,{tag,outline});
       }
     }
     lightCandidates.push({p,surface,pt});
@@ -447,10 +447,15 @@ export function mountGallery(canvas                   , data      , options     
       if (Math.abs(projection.x)>.99 || Math.abs(projection.y)>.98 || Math.abs(projection.z)>1) return null;
     }
     const bottom=(1-Math.min(photoCorner.y,photoLowerLeft.y))*50;
-    // Reserve room for the control below the photo instead of covering the print.
-    if ((1-bottom/100)*canvas.clientHeight<58) return null;
-    return {x:T.MathUtils.clamp((photoCorner.x+1)*50,1,99),y:Math.max(0,bottom)};
+    const caption=captionHints.get(picture.userData.placementId)?.tag;
+    if (caption) projection.copy(caption.position).project(camera);
+    const captionCenter=caption ? (1-projection.y)*50 : bottom;
+    // Line up with the caption while keeping the touch area below the print.
+    const y=Math.max(captionCenter,bottom+2400/canvas.clientHeight);
+    if ((1-y/100)*canvas.clientHeight<26) return null;
+    return {x:T.MathUtils.clamp((photoCorner.x+1)*50,1,99),y};
   }
+  const cuePulse=(now       )=>reducedMotion.matches ? 1 : .5+.5*Math.cos(now*Math.PI*2/3800);
   function updateNearby(now       ,force=false) {
     if (!options.onNearby || !active || modal || background || contextLost) return;
     camera.updateMatrixWorld();
@@ -475,8 +480,9 @@ export function mountGallery(canvas                   , data      , options     
         options.onNearby(visible?.userData.art ?? null,visible?.userData.placementId ?? '');
       }
     }
-    options.onPhotoAnchor?.(nearbyPicture && eye.distanceTo(nearbyPicture.position)<=photoHideDistance?
-      projectPhotoCorner(nearbyPicture):null);
+    const anchor=nearbyPicture && eye.distanceTo(nearbyPicture.position)<=photoHideDistance ?
+      projectPhotoCorner(nearbyPicture) : null;
+    options.onPhotoAnchor?.(anchor && {...anchor,opacity:.8+.16*cuePulse(now)});
   }
   const textureLimit = touch.matches ? 12 : 24;
   function preparePhoto(texture          ) {
@@ -586,7 +592,7 @@ export function mountGallery(canvas                   , data      , options     
     const hit=hoverPoint && cast(hoverPoint.x,hoverPoint.y);
     const hovered=hit && hit.object.userData.caption && hit.distance<=12 ? hit.object : null;
     canvas.classList.toggle('over-artwork',!!hovered);
-    for (const {tag,outline} of captionHints) {
+    for (const {tag,outline} of captionHints.values()) {
       outline.visible=tag===hovered || eye.distanceToSquared(tag.position)<1.75**2;
     }
   }
@@ -748,6 +754,7 @@ export function mountGallery(canvas                   , data      , options     
     if (!active && now-fpsStamp < 110) return;
     fpsStamp=now;
     updateResources(now);
+    if (captionOutline) captionOutline.opacity=.46+.2*cuePulse(now);
     renderer.render(world,camera);
     updateNearby(now);
     if (active && !modal) updateCaptionHints(now);
