@@ -19,7 +19,9 @@ export function photoUrl(assetId        , variant = 'display') {
                            
                                                         
                                             
+                                              
                                                     
+                                                         
                                 
                                       
                           
@@ -236,7 +238,7 @@ export function mountGallery(canvas                   , data      , options     
   const far = new T.MeshBasicMaterial({color:0x9d9c95});
   const loader = new T.TextureLoader();
   const ray = new T.Raycaster();
-  const visibleArtwork = [];
+  const visibleArtwork                                               = [];
   const touch = matchMedia('(pointer:coarse)');
   const lightCandidates = [];
   const printShadow = !options.editor && data.placements.length ?
@@ -320,7 +322,7 @@ export function mountGallery(canvas                   , data      , options     
       const labelPoint = onSurface(surface,labelOffset,p.side*(depth+0.014));
       tag.position.set(labelPoint.x,Math.max(tagHeight/2+.01,pictureBottom-captionGap-tagHeight/2),labelPoint.z);
       tag.rotation.y = rotation;
-      tag.userData=workTarget;
+      tag.userData={...workTarget,caption:true};
       world.add(tag);
     }
     lightCandidates.push({p,surface,pt});
@@ -334,8 +336,9 @@ export function mountGallery(canvas                   , data      , options     
   });
   let lastUpdate = -Infinity;
   let lastNearbyCheck = -Infinity;
-  let nearbyPlacement              = null;
+  let nearbyPicture                                   =null;
   const projection = new T.Vector3();
+  const photoCorner = new T.Vector3();
   const direction = new T.Vector3();
   const sightOrigin = new T.Vector3();
   function restorePose(next                ,angle       ,tilt=0,target               =null) {
@@ -353,8 +356,7 @@ export function mountGallery(canvas                   , data      , options     
     putCamera();
     lastUpdate=-Infinity;
     lastNearbyCheck=-Infinity;
-    nearbyPlacement=null;
-    options.onNearby?.(null,'');
+    clearNearby();
     if (modal && !background && !contextLost && !options.editor) {
       const now=performance.now();
       updateResources(now);
@@ -412,29 +414,43 @@ export function mountGallery(canvas                   , data      , options     
     }
     return false;
   }
-  function updateNearby(now       ) {
-    if (!options.onNearby || !active || modal || now-lastNearbyCheck<120) return;
-    lastNearbyCheck=now;
+  function clearNearby() {
+    nearbyPicture=null;
+    lastNearbyCheck=-Infinity;
+    options.onNearby?.(null,'');
+    options.onPhotoAnchor?.(null);
+  }
+  function projectPhotoCorner(picture                              ) {
+    const {width,height}=picture.geometry.parameters;
+    photoCorner.set(width*.5,-height*.5,0).applyMatrix4(picture.matrixWorld).project(camera);
+    if (Math.abs(photoCorner.x)>.99 || Math.abs(photoCorner.y)>.98 || Math.abs(photoCorner.z)>1) return null;
+    return {x:(photoCorner.x+1)*50,y:(1-photoCorner.y)*50};
+  }
+  function updateNearby(now       ,force=false) {
+    if (!options.onNearby || !active || modal || background || contextLost) return;
     camera.updateMatrixWorld();
-    const candidates = [];
-    for (const picture of visibleArtwork) {
-      const distance = eye.distanceTo(picture.position);
-      if (distance>(picture.userData.placementId===nearbyPlacement?2.8:2.45)) continue;
-      projection.copy(picture.position).project(camera);
-      if (Math.abs(projection.x)>.93 || Math.abs(projection.y)>.94 || Math.abs(projection.z)>1) continue;
-      candidates.push({picture,score:distance + .9*Math.hypot(projection.x,projection.y) -
-        (picture.userData.placementId===nearbyPlacement?.20:0)});
+    if (force || now-lastNearbyCheck>=100) {
+      lastNearbyCheck=now;
+      const candidates=[];
+      for (const picture of visibleArtwork) {
+        const distance=eye.distanceTo(picture.position);
+        const current=picture===nearbyPicture;
+        if (distance>(current?2.2:2) || !projectPhotoCorner(picture)) continue;
+        projection.copy(picture.position).project(camera);
+        candidates.push({picture,score:distance+.7*Math.hypot(projection.x,projection.y)-(current?.16:0)});
+      }
+      candidates.sort((a,b)=>a.score-b.score);
+      const visible=candidates.find(({picture})=>{
+        direction.subVectors(picture.position,camera.position).normalize();
+        ray.set(camera.position,direction);
+        return ray.intersectObjects(world.children,false).find(hit=>hit.object instanceof T.Mesh)?.object===picture;
+      })?.picture ?? null;
+      if (visible!==nearbyPicture) {
+        nearbyPicture=visible;
+        options.onNearby(visible?.userData.art ?? null,visible?.userData.placementId ?? '');
+      }
     }
-    candidates.sort((a,b)=>a.score-b.score);
-    const visible = candidates.find(({picture})=>{
-      direction.subVectors(picture.position,camera.position).normalize();
-      ray.set(camera.position,direction);
-      return ray.intersectObjects(world.children,false).find(hit=>hit.object instanceof T.Mesh)?.object===picture;
-    })?.picture;
-    const next = visible?.userData.placementId ?? null;
-    if (next===nearbyPlacement) return;
-    nearbyPlacement=next;
-    options.onNearby(visible?.userData.art ?? null,next??'');
+    options.onPhotoAnchor?.(nearbyPicture && eye.distanceTo(nearbyPicture.position)<=2.2?projectPhotoCorner(nearbyPicture):null);
   }
   const textureLimit = touch.matches ? 12 : 24;
   function preparePhoto(texture          ) {
@@ -542,7 +558,7 @@ export function mountGallery(canvas                   , data      , options     
     if (!hoverPoint || now-lastHoverCheck<90) return;
     lastHoverCheck=now;
     const hit=cast(hoverPoint.x,hoverPoint.y);
-    canvas.classList.toggle('over-artwork',!!hit?.object.userData.art && hit.distance<=12);
+    canvas.classList.toggle('over-artwork',!!hit?.object.userData.caption && hit.distance<=12);
   }
   const look = (dx       ,dy       ) => {
     if (dx || (options.editor && dy)) leaveArrival();
@@ -577,15 +593,17 @@ export function mountGallery(canvas                   , data      , options     
     let hit=cast(x,y);
     const wall=hit?.object.userData.surfaceId;
     if (tolerance && wall && hit && !hit.object.userData.art && hit.distance<7) {
-      for (const [dx,dy] of [[0,tolerance.y],[0,-tolerance.y],[tolerance.x,0],[-tolerance.x,0]]) {
+      const {x:padX,y:padY}=tolerance;
+      for (const [dx,dy] of [[0,padY],[0,-padY],[padX,0],[-padX,0],
+        [padX,padY],[padX,-padY],[-padX,padY],[-padX,-padY]]) {
         const edge=cast(x+dx,y+dy);
-        if (edge?.object.userData.art && edge.object.userData.surfaceId===wall && edge.distance<7) {
+        if (edge?.object.userData.caption && edge.object.userData.surfaceId===wall && edge.distance<7) {
           hit=edge;
           break;
         }
       }
     }
-    if (hit?.object.userData.art && hit.distance <= 12) {
+    if (hit?.object.userData.art && (options.editor || hit.object.userData.caption) && hit.distance<=12) {
       options.onArt(hit.object.userData.art,hit.object.userData.placementId);
       return true;
     }
@@ -603,7 +621,7 @@ export function mountGallery(canvas                   , data      , options     
     if (!point) return;
     if (!options.editor && event.pointerType==='mouse') hoverPoint=point;
     if (same) pick(point.x,point.y,
-      !options.editor && event.pointerType==='touch'?{x:16/point.width,y:16/point.height}:undefined);
+      !options.editor && event.pointerType==='touch'?{x:24/point.width,y:24/point.height}:undefined);
   };
   const locked = () => {
     clearHover();
@@ -708,6 +726,7 @@ export function mountGallery(canvas                   , data      , options     
     if (background===next) return;
     background=next;
     resetInput();
+    clearNearby();
     if (!background) resize();
     syncAnimation();
   }
@@ -715,6 +734,7 @@ export function mountGallery(canvas                   , data      , options     
     event.preventDefault();
     contextLost=true;
     resetInput();
+    clearNearby();
     syncAnimation();
     options.onContextLoss?.(true);
   }
@@ -737,8 +757,7 @@ export function mountGallery(canvas                   , data      , options     
       active=value;
       if (!value) {
         resetInput();
-        nearbyPlacement=null;
-        options.onNearby?.(null,'');
+        clearNearby();
       }
     },
     pause(value        ) {
@@ -746,6 +765,7 @@ export function mountGallery(canvas                   , data      , options     
       modal=value;
       if (value) {
         resetInput();
+        clearNearby();
         if (document.pointerLockElement===canvas) document.exitPointerLock();
       }
       if (!options.editor) {
@@ -791,10 +811,16 @@ export function mountGallery(canvas                   , data      , options     
       avatarFacing=yaw;
       followDistance=1;
       showAvatar=true;
-      nearbyPlacement=null;
-      options.onNearby?.(null,'');
+      clearNearby();
       positionOpening();
       putCamera();
+    },
+    openNearbyPhoto(placementId        ) {
+      if (!active || modal || background || contextLost) return;
+      updateNearby(performance.now(),true);
+      if (!nearbyPicture || (placementId && nearbyPicture.userData.placementId!==placementId)) return;
+      const {art,placementId:id}=nearbyPicture.userData;
+      options.onPhoto?.(art,id);
     },
     jumpToArtwork,
     jumpToDoor(door               ) {

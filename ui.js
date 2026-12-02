@@ -76,8 +76,8 @@ function WorkImage({art}          ) {
 
                                                                               
 
-function WorkDialog({art,index,total,onStep,onClose,listOrigin}  
-                                                                                                         
+function WorkDialog({art,index,total,onStep,onClose,listOrigin,photoOnly=false}  
+                                                                                                                            
  ) {
   const ref = useRef                        (null);
   const detail = useRef                     (null);
@@ -87,7 +87,7 @@ function WorkDialog({art,index,total,onStep,onClose,listOrigin}
   const zoomCenter=useRef({x:.5,y:.5});
   const pan=useRef                                                           (null);
   const swipe = useRef                                    (null);
-  const canBrowse=total>1 && index>=0;
+  const canBrowse=!photoOnly && total>1 && index>=0;
   useEffect(() => {
     const dialog = ref.current;
     const trigger = listOrigin?.button??document.activeElement;
@@ -149,8 +149,10 @@ function WorkDialog({art,index,total,onStep,onClose,listOrigin}
     const dx=event.clientX-start.x, dy=event.clientY-start.y;
     if (Math.abs(dx)>=48 && Math.abs(dx)>Math.abs(dy)*1.5) browse(dx<0?1:-1);
   };
-  return h('dialog',{ref,className:'work-dialog',onCancel:(event      )=>{event.preventDefault();onClose();},
-    'aria-labelledby':'work-title',onClick:(event           )=>{if(event.target===ref.current)onClose();},
+  return h('dialog',{ref,className:photoOnly?'work-dialog photo-only':'work-dialog',
+    onCancel:(event      )=>{event.preventDefault();onClose();},
+    'aria-labelledby':photoOnly?undefined:'work-title','aria-label':photoOnly?art.title:undefined,
+    onClick:(event           )=>{if(event.target===ref.current)onClose();},
     onKeyDown:(event              )=>{
       if (!canBrowse || zoomed || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
         (event.key!=='ArrowLeft' && event.key!=='ArrowRight')) return;
@@ -190,7 +192,7 @@ function WorkDialog({art,index,total,onStep,onClose,listOrigin}
           },
           onLostPointerCapture:()=>{pan.current=null;},
           onPointerCancel:()=>{pan.current=null;swipe.current=null;}},h(WorkImage,{key:art.assetId,art}))),
-      h('div',{className:'work-copy',ref:copy},
+      !photoOnly && h('div',{className:'work-copy',ref:copy},
         h('h2',{id:'work-title'},art.title),
         art.artist && h('p',{className:'work-artist'},art.artist),
         art.description && h('p',{className:'work-description'},art.description)
@@ -199,20 +201,40 @@ function WorkDialog({art,index,total,onStep,onClose,listOrigin}
   );
 }
 
+function CaptionDialog({art,onClose}                           ) {
+  const ref=useRef                        (null);
+  useEffect(()=>{
+    const dialog=ref.current;
+    dialog?.showModal();
+    return ()=>dialog?.close();
+  },[]);
+  return h('dialog',{ref,className:'caption-dialog','aria-labelledby':'caption-title',
+    onCancel:(event      )=>{event.preventDefault();onClose();},
+    onClick:(event           )=>{if (event.target===ref.current) onClose();}},
+    h('div',{className:'caption-content'},
+      h('button',{type:'button',className:'caption-close','aria-label':'작품 설명 닫기',onClick:onClose},
+        h(ViewerIcon,{name:'close'})),
+      h('h2',{id:'caption-title'},art.title),
+      art.description && h('p',null,art.description)));
+}
+
                                                                                            
                                            
+                                                       
 
-export function Viewport({scene,started,setStarted,artOpen,onArt,editor=false,onFailure,navigation,overlay,openingPlacement,openingImage}  
+export function Viewport({scene,started,setStarted,artOpen,onArt,onPhoto,editor=false,onFailure,navigation,overlay,openingPlacement,openingImage}  
                                                                                 
                                                                                              
+                                              
                                                                       
                            
                                                         
  ) {
   const canvas = useRef                        (null);
   const gallery = useRef                                      (null);
-  const handler = useRef(onArt);
-  handler.current=onArt;
+  const handlers=useRef({onArt,onPhoto});
+  handlers.current={onArt,onPhoto};
+  const photoAnchor=useRef                     (null);
   const [failed,setFailed]=useState(false);
   const [textureError,setTextureError]=useState(false);
   const [contextLost,setContextLost]=useState(false);
@@ -237,8 +259,17 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,editor=false,on
   useEffect(() => {
     try {
       if (!canvas.current) return;
-      gallery.current=mountGallery(canvas.current,scene,{editor,openingPlacement,openingImage,onArt:(art,key)=>handler.current(art,key),
+      gallery.current=mountGallery(canvas.current,scene,{editor,openingPlacement,openingImage,
+        onArt:(art,key)=>handlers.current.onArt(art,key),onPhoto:(art,key)=>handlers.current.onPhoto?.(art,key),
         onNearby:editor?undefined:(art,placementId)=>setNearby(art?{art,placementId}:null),
+        onPhotoAnchor:editor?undefined:anchor=>{
+          const target=photoAnchor.current;
+          if (!target) return;
+          target.style.visibility=anchor?'visible':'hidden';
+          if (!anchor) return;
+          target.style.setProperty('--photo-x',anchor.x+'%');
+          target.style.setProperty('--photo-y',anchor.y+'%');
+        },
         onLock:setLocked,onContextLoss:setContextLost,onTextureError:()=>setTextureError(true),onInputReset:resetStick});
       gallery.current.enable(started);
       gallery.current.pause(!!artOpen);
@@ -293,7 +324,12 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,editor=false,on
     canvas.current?.focus({preventScroll:true});
   };
   return h('div',{className:`viewport ${started?'walking':''} ${editor?'editor-viewport':''}`},
-    h('canvas',{ref:canvas,tabIndex:0,'aria-label':'3D 전시 공간'}),
+    h('canvas',{ref:canvas,tabIndex:0,'aria-label':'3D 전시 공간',onKeyDown:(event              )=>{
+      if (!editor && !event.repeat && event.key==='Enter' && nearby && !artOpen) {
+        event.preventDefault();
+        gallery.current?.openNearbyPhoto(nearby.placementId);
+      }
+    }}),
     failed && h('div',{className:'webgl-message',role:'status'},h('strong',null,'이 기기에서 3D 화면을 열 수 없습니다.'),
       h('p',null,editor?'2D 평면도로 공간을 편집할 수 있습니다.':'작품 목록에서 사진을 감상할 수 있습니다.')),
     !failed && started && locked && h('span',{className:'reticle','aria-hidden':true}),
@@ -320,10 +356,10 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,editor=false,on
       h('span',{style:{transform:`translate(${stick.x*23}px,${stick.y*23}px)`}})),
     !failed && started && !artOpen && joystickHint && h('p',{className:'joystick-hint',role:'status'},
       '화면을 좌우로 밀어 둘러보세요.'),
-    !failed && started && !artOpen && nearby && h('div',{className:'nearby-work'},
-      h('button',{type:'button',className:'nearby-work-button','aria-haspopup':'dialog',
-        'aria-label':nearby.art.title+' 자세히 보기',onClick:()=>onArt(nearby.art,nearby.placementId)},
-        '자세히 보기',h(ViewerIcon,{name:'next'}))),
+    !editor && h('div',{className:'nearby-work',ref:photoAnchor},
+      !failed && started && !artOpen && nearby && h('button',{type:'button',className:'nearby-work-button','aria-haspopup':'dialog',
+        'aria-label':nearby.art.title+' 크게 보기',onClick:()=>gallery.current?.openNearbyPhoto(nearby.placementId)},
+        '크게 보기',h(ViewerIcon,{name:'expand'}))),
     (contextLost || textureError) && h('span',{role:'status',className:'texture-note'},
       contextLost?'3D 화면을 복구하는 중입니다.':'일부 작품 이미지를 불러오지 못했습니다.'),
     overlay
@@ -360,7 +396,7 @@ export function Viewer({scene,kind,onBack,showStudio=true}
   const [preparing,setPreparing]=useState(false);
   const entryTask=useRef                                                                        (null);
   const openingImage=useRef                                                   (undefined);
-  const [detail,setDetail]=useState               (null);
+  const [detail,setDetail]=useState             (null);
   const [selectedPlacement,setSelectedPlacement]=useState             (null);
   const [noWebGL,setNoWebGL]=useState(false);
   const [sidePanel,setSidePanel]=useState            (null);
@@ -521,7 +557,7 @@ export function Viewer({scene,kind,onBack,showStudio=true}
   const ungrouped=scene.placements.filter(placement=>!assigned.has(placement.id));
   const workOrder=[...roomPlacements,...ungrouped].filter(placement=>artworkById.has(placement.artId));
   const detailIndex=detail?workOrder.findIndex(placement=>placement.id===detail.placementId):-1;
-  const openWork=(art    ,placementId       )=>setDetail({art,placementId});
+  const openWork=(art    ,placementId       ,mode               ='list')=>setDetail({art,placementId,mode});
   const closeWork=()=>{
     setDetail(null);
     if (!listOrigin.current) requestAnimationFrame(()=>viewer.current?.querySelector('canvas')?.focus({preventScroll:true}));
@@ -614,7 +650,7 @@ export function Viewer({scene,kind,onBack,showStudio=true}
         h('ul',null,
           h('li',null,'왼쪽 조이스틱을 조금 밀면 걷고, 끝까지 밀면 달립니다. PC에서는 ',h('kbd',null,'WASD'),' 키로 이동합니다.'),
           h('li',null,'화면을 좌우로 드래그해 둘러보세요.'),
-          h('li',null,'작품을 탭하거나 클릭하면 자세히 볼 수 있습니다. 사진을 확대해 이동하거나, 사진 전체가 보일 때 좌우로 밀어 다른 작품으로 넘길 수 있습니다.'),
+          h('li',null,'작품 가까이에서 오른쪽 아래의 ‘크게 보기’를 누르면 사진이 열립니다. 벽면 캡션을 누르면 작품 설명을 읽을 수 있습니다.'),
           h('li',null,'오른쪽 아래 눈 아이콘을 눌러 1인칭과 3인칭을 전환하세요.')
         ),
         h('div',{className:'viewer-help-credits'},
@@ -643,11 +679,15 @@ export function Viewer({scene,kind,onBack,showStudio=true}
         openingPlacement:firstPlacement?.id,openingImage:openingImage.current,
         onArt:(art    ,placementId       )=>{
           listOrigin.current=null;
-          openWork(art,placementId);
+          openWork(art,placementId,'caption');
+        },onPhoto:(art    ,placementId       )=>{
+          listOrigin.current=null;
+          openWork(art,placementId,'photo');
         },onFailure:setNoWebGL,navigation,overlay:controls})
     ),
     h('div',{ref:fadeLayer,className:`viewer-jump-fade${moving?' is-active':''}`,'aria-hidden':true}),
-    detail && h(WorkDialog,{art:detail.art,index:detailIndex,total:workOrder.length,
-      onStep:stepWork,onClose:closeWork,listOrigin:listOrigin.current})
+    detail?.mode==='caption' && h(CaptionDialog,{art:detail.art,onClose:closeWork}),
+    detail && detail.mode!=='caption' && h(WorkDialog,{art:detail.art,index:detailIndex,total:workOrder.length,
+      onStep:stepWork,onClose:closeWork,listOrigin:listOrigin.current,photoOnly:detail.mode==='photo'})
   );
 }
