@@ -239,6 +239,9 @@ export function mountGallery(canvas                   , data      , options     
   const loader = new T.TextureLoader();
   const ray = new T.Raycaster();
   const visibleArtwork                                               = [];
+  const captionHints                                  =[];
+  const captionOutline=options.editor?null:new T.LineBasicMaterial({color:0x4d594e,transparent:true,opacity:.66,
+    depthWrite:false,toneMapped:false});
   const touch = matchMedia('(pointer:coarse)');
   const lightCandidates = [];
   const printShadow = !options.editor && data.placements.length ?
@@ -324,6 +327,17 @@ export function mountGallery(canvas                   , data      , options     
       tag.rotation.y = rotation;
       tag.userData={...workTarget,caption:true};
       world.add(tag);
+      if (captionOutline) {
+        const x=tagWidth/2+.008, y=tagHeight/2+.008;
+        const geometry=new T.BufferGeometry().setFromPoints([
+          new T.Vector3(-x,-y,.002),new T.Vector3(x,-y,.002),
+          new T.Vector3(x,y,.002),new T.Vector3(-x,y,.002)
+        ]);
+        const outline=new T.LineLoop(geometry,captionOutline);
+        outline.visible=false;
+        tag.add(outline);
+        captionHints.push({tag,outline});
+      }
     }
     lightCandidates.push({p,surface,pt});
   }
@@ -566,11 +580,15 @@ export function mountGallery(canvas                   , data      , options     
       width:bounds.width,height:bounds.height
     };
   };
-  function updateHover(now       ) {
-    if (!hoverPoint || now-lastHoverCheck<90) return;
+  function updateCaptionHints(now       ) {
+    if (options.editor || now-lastHoverCheck<90) return;
     lastHoverCheck=now;
-    const hit=cast(hoverPoint.x,hoverPoint.y);
-    canvas.classList.toggle('over-artwork',!!hit?.object.userData.caption && hit.distance<=12);
+    const hit=hoverPoint && cast(hoverPoint.x,hoverPoint.y);
+    const hovered=hit && hit.object.userData.caption && hit.distance<=12 ? hit.object : null;
+    canvas.classList.toggle('over-artwork',!!hovered);
+    for (const {tag,outline} of captionHints) {
+      outline.visible=tag===hovered || eye.distanceToSquared(tag.position)<1.75**2;
+    }
   }
   const look = (dx       ,dy       ) => {
     if (dx || (options.editor && dy)) leaveArrival();
@@ -657,6 +675,14 @@ export function mountGallery(canvas                   , data      , options     
     options.onInputReset?.();
   };
   let portrait                  ;
+  function updateProjection() {
+    if (!options.editor) {
+      const shortLandscape=portrait===false && canvas.clientHeight<=540;
+      camera.fov=!thirdPerson && shortLandscape ? 76 :
+        T.MathUtils.lerp(54,70,T.MathUtils.clamp((1.1-camera.aspect)/.65,0,1));
+    }
+    camera.updateProjectionMatrix();
+  }
   function positionOpening() {
     if (!openingPlacement || !thirdPerson || portrait===undefined) return;
     const first=data.placements.find(placement=>placement.id===openingPlacement);
@@ -673,8 +699,7 @@ export function mountGallery(canvas                   , data      , options     
     renderer.setPixelRatio(Math.min(devicePixelRatio,touch.matches?2.25:2,Math.sqrt(pixelBudget/(w*h))));
     renderer.setSize(w,h,false);
     camera.aspect = w/h;
-    if (!options.editor) camera.fov=T.MathUtils.lerp(54,70,T.MathUtils.clamp((1.1-camera.aspect)/.65,0,1));
-    camera.updateProjectionMatrix();
+    updateProjection();
     positionOpening();
     if (modal && !background && !contextLost && !options.editor) {
       putCamera();
@@ -725,7 +750,7 @@ export function mountGallery(canvas                   , data      , options     
     updateResources(now);
     renderer.render(world,camera);
     updateNearby(now);
-    if (active && !modal) updateHover(now);
+    if (active && !modal) updateCaptionHints(now);
   }
   function syncAnimation() {
     previous=undefined;
@@ -820,6 +845,7 @@ export function mountGallery(canvas                   , data      , options     
         });
       }
       thirdPerson=value;
+      updateProjection();
       avatarFacing=yaw;
       followDistance=1;
       showAvatar=true;
