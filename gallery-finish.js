@@ -4,7 +4,8 @@ import {collides, onSurface} from './scene.js';
 
 export function wallFinish(surface        , side       , offset       , height       , works            , spot       ) {
   const elevation=T.MathUtils.clamp(height/surface.height,0,1);
-  const base=.91+.045*T.MathUtils.smoothstep(height,0,.7)+.025*elevation;
+  const base=.93+.025*T.MathUtils.smoothstep(height,0,.7)+.025*elevation;
+  const contact=.048*(1-T.MathUtils.smoothstep(height,0,.27));
   let wash=0;
   for (const work of works) {
     if (work.side!==side) continue;
@@ -13,7 +14,7 @@ export function wallFinish(surface        , side       , offset       , height  
     const y=(height-work.height-.52)/.96;
     wash=Math.max(wash,Math.exp(-(x*x+y*y)/2));
   }
-  return base+wash*Math.min(.21,spot*.02);
+  return base-contact+wash*Math.min(.21,spot*.02);
 }
 
 export function finishedWall(surface        , part                                                 ,
@@ -144,4 +145,35 @@ export function printShadowTexture() {
   texture.magFilter=T.LinearFilter;
   texture.needsUpdate=true;
   return texture;
+}
+
+export function wallContactTexture() {
+  const size=32;
+  const pixels=new Uint8Array(size*size*4);
+  for (let y=0;y<size;y++) {
+    const across=(y/(size-1))**2.2;
+    for (let x=0;x<size;x++) {
+      const end=T.MathUtils.smoothstep(Math.min(x,size-1-x)/(size-1),0,.25);
+      pixels.set([255,255,255,Math.round(255*across*end)],(y*size+x)*4);
+    }
+  }
+  const texture=new T.DataTexture(pixels,size,size);
+  texture.magFilter=texture.minFilter=T.LinearFilter;
+  texture.needsUpdate=true;
+  return texture;
+}
+
+export function wallContactStrip(width       ,depth       ,fadeLeft        ,fadeRight        ) {
+  const geometry=new T.PlaneGeometry(width,depth,3,1);
+  const positions=geometry.getAttribute('position');
+  const uv=geometry.getAttribute('uv');
+  const feather=Math.min(.18,width/3);
+  const x=[-width/2,-width/2+(fadeLeft?feather:0),width/2-(fadeRight?feather:0),width/2];
+  const u=[fadeLeft?0:.25,.25,.75,fadeRight?1:.75];
+  for (let vertex=0;vertex<positions.count;vertex++) {
+    const column=vertex%4;
+    positions.setX(vertex,x[column]);
+    uv.setX(vertex,u[column]);
+  }
+  return geometry;
 }

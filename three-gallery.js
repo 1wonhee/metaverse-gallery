@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { EYE_HEIGHT, collides, length, onSurface, sceneBounds, surfaceAxes, walk, wallParts } from './scene.js';
                                              
-import {downlights, finishTexture, finishedWall, printShadowTexture, slimFrame, visitorShadowTexture} from './gallery-finish.js';
+import {downlights, finishTexture, finishedWall, printShadowTexture, slimFrame, visitorShadowTexture, wallContactStrip, wallContactTexture} from './gallery-finish.js';
 import {cameraObstacle, cameraSweep, makeVisitorAvatar} from './visitor-avatar.js';
 import {loadVisitorModel} from './visitor-model.js';
 
@@ -64,6 +64,7 @@ export function mountGallery(canvas                   , data      , options     
   let fallback                                          =null;
   let model                                                  =null;
   let thirdPerson=false, followDistance=1;
+  let shoulderBlend=1, showAvatar=true;
   let arrivalFocus               =null;
   let arrivalWeight=0, leavingArrival=false;
   const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -71,10 +72,24 @@ export function mountGallery(canvas                   , data      , options     
   const obstacles                                    =[];
   const clearCamera=cameraSweep(obstacles);
   const eye=new T.Vector3(), followOffset=new T.Vector3(), focus=new T.Vector3();
-  function cameraOffset(angle       ,weight       ) {
-    const shoulder=camera.aspect<.8?T.MathUtils.lerp(.4,.82,weight):T.MathUtils.lerp(.55,.9,weight);
+  function cameraOffset(angle       ,weight       ,blend       ) {
+    const shoulder=(camera.aspect<.8?T.MathUtils.lerp(.4,.82,weight):T.MathUtils.lerp(.55,.9,weight))*blend;
     const sine=Math.sin(angle), cosine=Math.cos(angle);
     return followOffset.set(shoulder*cosine-followLength*sine,T.MathUtils.lerp(-.34,.14,weight),shoulder*sine+followLength*cosine);
+  }
+  function availableCamera(origin          ,offset          ) {
+    const extension=1.12;
+    const limit=clearCamera(origin,offset.multiplyScalar(extension))*extension;
+    offset.multiplyScalar(1/extension);
+    const margin=.09;
+    const overlap=Math.max(margin-Math.abs(limit-1),0);
+    return Math.max(0,Math.min(1,limit)-overlap*overlap/(4*margin));
+  }
+  function preferredShoulder(origin          ,angle       ,weight       ) {
+    const full=clearCamera(origin,cameraOffset(angle,weight,1));
+    if (full===1) return 1;
+    const centered=clearCamera(origin,cameraOffset(angle,weight,0));
+    return 1-T.MathUtils.smoothstep(centered-full,.012,.13);
   }
   function leaveArrival() {
     if (!arrivalFocus) return;
@@ -102,15 +117,18 @@ export function mountGallery(canvas                   , data      , options     
     }
     const sine=Math.sin(yaw), cosine=Math.cos(yaw);
     const framingWeight=T.MathUtils.smoothstep(arrivalWeight,0,1);
-    cameraOffset(yaw,framingWeight);
-    const available=clearCamera(eye,followOffset);
+    const preferred=preferredShoulder(eye,yaw,framingWeight);
+    shoulderBlend=dt ? T.MathUtils.damp(shoulderBlend,preferred,14,dt) : preferred;
+    cameraOffset(yaw,framingWeight,shoulderBlend);
+    const available=availableCamera(eye,followOffset);
     followDistance=Math.min(available,T.MathUtils.damp(followDistance,1,9,dt));
+    showAvatar=followDistance>(showAvatar?.30:.40);
     camera.position.copy(eye).addScaledVector(followOffset,followDistance);
     const range=4.8;
     focus.copy(eye).add(followOffset.set(Math.cos(pitch)*sine,Math.sin(pitch),-Math.cos(pitch)*cosine).multiplyScalar(range));
     focus.y-=.23;
     const avatarRange=Math.hypot(eye.x-camera.position.x,eye.z-camera.position.z);
-    if (followDistance>.34) {
+    if (showAvatar) {
       const floorAngle=Math.atan2(.02-camera.position.y,avatarRange);
       const frameAngle=floorAngle+T.MathUtils.degToRad(camera.fov*.47);
       const focusRange=Math.hypot(focus.x-camera.position.x,focus.z-camera.position.z);
@@ -122,7 +140,7 @@ export function mountGallery(canvas                   , data      , options     
     camera.lookAt(focus);
     avatar.position.set(position.x,0,position.z);
     avatar.rotation.y=-yaw;
-    avatar.visible=followDistance>.34;
+    avatar.visible=showAvatar;
   };
   putCamera();
 
@@ -173,16 +191,12 @@ export function mountGallery(canvas                   , data      , options     
   ceilingLight.position.set(4,8,3);
   world.add(ceilingLight);
 
-  const shadowRamp = new T.DataTexture(new Uint8Array([
-    255,255,255,0, 255,255,255,62, 255,255,255,164, 255,255,255,255
-  ]),1,4);
-  shadowRamp.magFilter=T.LinearFilter;
-  shadowRamp.needsUpdate=true;
-  ownedTextures.add(shadowRamp);
-  const contact = new T.MeshBasicMaterial({color:0x4c463e,map:shadowRamp,transparent:true,opacity:.13,depthWrite:false,
-    polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+  const contactDepth=.25;
+  const contact = options.editor ? null : new T.MeshBasicMaterial({color:0x4c463e,map:wallContactTexture(),
+    transparent:true,opacity:.15,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+  if (contact?.map) ownedTextures.add(contact.map);
   for (const surface of data.surfaces) {
-    const {tangent} = surfaceAxes(surface);
+    const {tangent,distance} = surfaceAxes(surface);
     const rotation = -Math.atan2(tangent.z,tangent.x);
     const works=data.placements.filter(p=>p.surfaceId===surface.id);
     for (const part of wallParts(surface)) {
@@ -198,10 +212,13 @@ export function mountGallery(canvas                   , data      , options     
       wall.rotation.y = rotation;
       world.add(wall);
       if (!options.editor) obstacles.push(cameraObstacle(surface,part));
-      if (!options.editor && part.bottom===0) {
+      if (contact && part.bottom===0) {
         for (const side of [1,-1]) {
-          const outline=onSurface(surface,(part.from+part.to)/2,side*(surface.thickness/2+.13));
-          const shadow=new T.Mesh(new T.PlaneGeometry(width,.27),contact);
+          const outline=onSurface(surface,(part.from+part.to)/2,side*(surface.thickness+contactDepth)/2);
+          const fadeStart=part.from>0 || surface.kind==='partition';
+          const fadeEnd=part.to<distance || surface.kind==='partition';
+          const shadow=new T.Mesh(wallContactStrip(width,contactDepth,side===1?fadeStart:fadeEnd,
+            side===1?fadeEnd:fadeStart),contact);
           shadow.position.set(outline.x,.002,outline.z);
           shadow.rotation.set(-Math.PI/2,rotation+(side===-1?Math.PI:0),0,'YXZ');
           shadow.raycast=()=>{};
@@ -325,6 +342,7 @@ export function mountGallery(canvas                   , data      , options     
     arrivalWeight=target?1:0;
     leavingArrival=false;
     followDistance=1;
+    showAvatar=true;
     putCamera();
     lastUpdate=-Infinity;
     lastNearbyCheck=-Infinity;
@@ -359,8 +377,9 @@ export function mountGallery(canvas                   , data      , options     
           if (hit?.object!==picture) continue;
           const angle=Math.atan2(direction.x,-direction.z), tilt=Math.asin(direction.y);
           if (framed && thirdPerson) {
-            const offset=cameraOffset(angle,1);
-            sightOrigin.addScaledVector(offset,clearCamera(sightOrigin,offset));
+            const blend=preferredShoulder(sightOrigin,angle,1);
+            const offset=cameraOffset(angle,1,blend);
+            sightOrigin.addScaledVector(offset,availableCamera(sightOrigin,offset));
             direction.subVectors(picture.position,sightOrigin).normalize();
             ray.set(sightOrigin,direction);
             if (ray.intersectObjects(world.children,false).find(contact=>contact.object instanceof T.Mesh)?.object!==picture) continue;
@@ -434,29 +453,34 @@ export function mountGallery(canvas                   , data      , options     
     const nearby = [...visibleArtwork].sort((a,b) => dist(a.position)-dist(b.position))
       .filter(pic => dist(pic.position) < 12).slice(0,textureLimit);
     const wanted=new Map                                                     ();
-    const nearbyIds=new Set        ();
+    const detailDistances=new Map               ();
     for (const pic of nearby) {
       const {assetId}=pic.userData.art;
       wanted.set('texture:'+assetId,{assetId,variant:'texture'});
-      if (dist(pic.position)<4.5) nearbyIds.add(assetId);
+      if (options.editor || !textures.get('texture:'+assetId)?.map || detailDistances.has(assetId)) continue;
+      const retained=textures.has('display:'+assetId);
+      const distance=dist(pic.position);
+      if (distance<(retained?5.8:4.8)) detailDistances.set(assetId,distance-(retained?.45:0));
     }
-    if (!options.editor) {
-      for (const assetId of [...nearbyIds].slice(0,touch.matches?1:2)) {
-        wanted.set('display:'+assetId,{assetId,variant:'display'});
+    const detail=[...detailDistances].sort((a,b)=>a[1]-b[1]).slice(0,touch.matches?1:2);
+    for (const [assetId] of detail) {
+      wanted.set('display:'+assetId,{assetId,variant:'display'});
+    }
+    for (const pic of visibleArtwork) {
+      const {assetId}=pic.userData.art;
+      const detailKey='display:'+assetId, baseKey='texture:'+assetId;
+      const map=(wanted.has(detailKey) && textures.get(detailKey)?.map) ||
+        (wanted.has(baseKey) && textures.get(baseKey)?.map) || null;
+      if (pic.material.map!==map) {
+        const usedMap=!!pic.material.map;
+        pic.material.map=map;
+        pic.material.color.set(map ? 0xffffff : far.color);
+        if (usedMap!==!!map) pic.material.needsUpdate = true;
       }
     }
     for (const [key,slot] of textures) if (!wanted.has(key)) {
       slot.map?.dispose();
       textures.delete(key);
-    }
-    for (const pic of visibleArtwork) {
-      const {assetId}=pic.userData.art;
-      const map=textures.get('display:'+assetId)?.map ?? textures.get('texture:'+assetId)?.map ?? null;
-      if (pic.material.map!==map) {
-        pic.material.map=map;
-        pic.material.color.set(map ? 0xffffff : far.color);
-        pic.material.needsUpdate = true;
-      }
     }
     for (const [key,{assetId,variant}] of wanted) if (!textures.has(key)) loadPhoto(key,assetId,variant);
     if (!lightSlots.length) return;
@@ -715,6 +739,7 @@ export function mountGallery(canvas                   , data      , options     
       }
       thirdPerson=value;
       followDistance=1;
+      showAvatar=true;
       nearbyPlacement=null;
       options.onNearby?.(null,'');
       putCamera();
@@ -747,7 +772,7 @@ export function mountGallery(canvas                   , data      , options     
       if (document.pointerLockElement===canvas) document.exitPointerLock();
       for (const slot of textures.values()) slot.map?.dispose();
       for (const tex of ownedTextures) tex.dispose();
-      const materials = new Set([white,floor,ceiling,frame,far,contact]);
+      const materials = new Set            ([white,floor,ceiling,frame,far]);
       const geometries = new Set                  ();
       world.traverse((obj       ) => {
         if (obj instanceof T.InstancedMesh) obj.dispose();
