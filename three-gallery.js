@@ -17,10 +17,12 @@ export function photoUrl(assetId        , variant = 'display') {
                 
                    
                            
+                                                        
                                             
                                                     
                                 
                           
+                         
   
                                          
 
@@ -51,6 +53,8 @@ export function mountGallery(canvas                   , data      , options     
   let joystick = {x:0,y:0};
   let active = false;
   let modal = false;
+  let pageHidden=false;
+  let background=!options.editor && !!document.hidden;
   let yaw = data.spawn.yaw * Math.PI / 180;
   let pitch = 0;
   let position = {x:data.spawn.x,z:data.spawn.z};
@@ -326,7 +330,7 @@ export function mountGallery(canvas                   , data      , options     
     lastNearbyCheck=-Infinity;
     nearbyPlacement=null;
     options.onNearby?.(null,'');
-    if (modal && !options.editor) {
+    if (modal && !background && !options.editor) {
       const now=performance.now();
       updateResources(now);
       renderer.render(world,camera);
@@ -393,27 +397,34 @@ export function mountGallery(canvas                   , data      , options     
     options.onNearby(visible?.userData.art ?? null,next??'');
   }
   const textureLimit = touch.matches ? 12 : 24;
+  function preparePhoto(texture          ) {
+    const limit=Math.min(touch.matches?2048:3000,renderer.capabilities.maxTextureSize);
+    const source=texture.image                    ;
+    const dimension=Math.max(source.naturalWidth,source.naturalHeight);
+    if (dimension>limit) {
+      const reduced=document.createElement('canvas');
+      reduced.width=Math.max(1,Math.round(source.naturalWidth*limit/dimension));
+      reduced.height=Math.max(1,Math.round(source.naturalHeight*limit/dimension));
+      const paint=reduced.getContext('2d') ;
+      paint.imageSmoothingQuality='high';
+      paint.drawImage(source,0,0,reduced.width,reduced.height);
+      texture.image=reduced;
+    }
+    texture.colorSpace=T.SRGBColorSpace;
+    texture.anisotropy=Math.min(12,renderer.capabilities.getMaxAnisotropy());
+    texture.needsUpdate=true;
+    return texture;
+  }
+  if (options.openingImage) {
+    const {assetId,image}=options.openingImage;
+    textures.set('texture:'+assetId,{map:preparePhoto(new T.Texture(image))});
+  }
   function loadPhoto(key       ,assetId       ,variant                    ) {
     const slot             ={map:null};
     textures.set(key,slot);
     loader.load(photoUrl(assetId,variant), (texture          ) => {
       if (disposed || textures.get(key)!==slot) { texture.dispose(); return; }
-      const limit=Math.min(touch.matches?2048:3000,renderer.capabilities.maxTextureSize);
-      const source=texture.image                    ;
-      const dimension=Math.max(source.naturalWidth,source.naturalHeight);
-      if (dimension>limit) {
-        const reduced=document.createElement('canvas');
-        reduced.width=Math.max(1,Math.round(source.naturalWidth*limit/dimension));
-        reduced.height=Math.max(1,Math.round(source.naturalHeight*limit/dimension));
-        const paint=reduced.getContext('2d') ;
-        paint.imageSmoothingQuality='high';
-        paint.drawImage(source,0,0,reduced.width,reduced.height);
-        texture.image=reduced;
-      }
-      texture.colorSpace=T.SRGBColorSpace;
-      texture.anisotropy=Math.min(12,renderer.capabilities.getMaxAnisotropy());
-      texture.needsUpdate=true;
-      slot.map=texture;
+      slot.map=preparePhoto(texture);
     },undefined,()=>{if (!disposed && textures.get(key)===slot && variant==='texture') options.onTextureError();});
   }
   function updateResources(now       ) {
@@ -469,12 +480,12 @@ export function mountGallery(canvas                   , data      , options     
     putCamera();
   };
   const pointerDown = (event              ) => {
-    if (!active || modal || event.button !== 0) return;
+    if (!active || modal || background || event.button !== 0) return;
     drag = {id:event.pointerId,x:event.clientX,y:event.clientY,distance:0};
     if (document.pointerLockElement !== canvas) canvas.setPointerCapture(event.pointerId);
   };
   const pointerMove = (event             ) => {
-    if (!active || modal) return;
+    if (!active || modal || background) return;
     if (document.pointerLockElement === canvas && mouseLike(event)) {
       look(event.movementX,event.movementY);
       return;
@@ -521,7 +532,7 @@ export function mountGallery(canvas                   , data      , options     
   };
   const locked = () => options.onLock(document.pointerLockElement === canvas);
   const down = (e              ) => {
-    if (!active || modal || e.metaKey || e.ctrlKey ||
+    if (!active || modal || background || e.metaKey || e.ctrlKey ||
       !['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code) ||
       e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     e.preventDefault();
@@ -530,9 +541,19 @@ export function mountGallery(canvas                   , data      , options     
   const up = (e              ) => keys.delete(e.code);
   const blur = () => { keys.clear(); joystick={x:0,y:0}; };
   const cancel = () => { drag=null; };
+  const resetInput=()=>{
+    blur();
+    if (drag && canvas.hasPointerCapture(drag.id)) canvas.releasePointerCapture(drag.id);
+    cancel();
+    options.onInputReset?.();
+  };
+  let portrait                  ;
   const resize = () => {
     const {clientWidth:w,clientHeight:h} = canvas;
     if (!w || !h) return;
+    const nextPortrait=h>=w;
+    if (!options.editor && portrait!==undefined && portrait!==nextPortrait) resetInput();
+    portrait=nextPortrait;
     const pixelBudget=touch.matches?1_700_000:3_000_000;
     renderer.setPixelRatio(Math.min(devicePixelRatio,touch.matches?2.25:2,Math.sqrt(pixelBudget/(w*h))));
     renderer.setSize(w,h,false);
@@ -544,7 +565,7 @@ export function mountGallery(canvas                   , data      , options     
       openingPlacement=undefined;
       if (first && jumpToArtwork(first.artId,first.id,false)) openingPose={position,yaw,pitch};
     }
-    if (modal && !options.editor) {
+    if (modal && !background && !options.editor) {
       putCamera();
       renderer.render(world,camera);
     }
@@ -559,7 +580,7 @@ export function mountGallery(canvas                   , data      , options     
   document.addEventListener('pointerlockchange',locked);
   window.addEventListener('keydown',down);
   window.addEventListener('keyup',up);
-  window.addEventListener('blur',blur);
+  window.addEventListener('blur',resetInput);
   let previous                 ;
   let fpsStamp=0;
   function renderFrame(now       ) {
@@ -586,13 +607,31 @@ export function mountGallery(canvas                   , data      , options     
     renderer.render(world,camera);
     updateNearby(now);
   }
-  renderer.setAnimationLoop(renderFrame);
+  function syncAnimation() {
+    previous=undefined;
+    renderer.setAnimationLoop(background || (modal && !options.editor)?null:renderFrame);
+  }
+  function visibility(event      ) {
+    if (event.type==='pagehide') pageHidden=true;
+    if (event.type==='pageshow') pageHidden=false;
+    const next=pageHidden || !!document.hidden;
+    if (background===next) return;
+    background=next;
+    resetInput();
+    if (!background) resize();
+    syncAnimation();
+  }
+  if (!options.editor) {
+    document.addEventListener('visibilitychange',visibility);
+    window.addEventListener('pagehide',visibility);
+    window.addEventListener('pageshow',visibility);
+  }
+  syncAnimation();
   return {
     enable(value        ) {
       active=value;
       if (!value) {
-        blur();
-        drag=null;
+        resetInput();
         nearbyPlacement=null;
         options.onNearby?.(null,'');
       }
@@ -601,14 +640,12 @@ export function mountGallery(canvas                   , data      , options     
       if (modal===value) return;
       modal=value;
       if (value) {
-        blur();
-        drag=null;
+        resetInput();
         if (document.pointerLockElement===canvas) document.exitPointerLock();
       }
       if (!options.editor) {
-        previous=undefined;
-        if (value && !fpsStamp) renderer.render(world,camera);
-        renderer.setAnimationLoop(value?null:renderFrame);
+        if (value && !background && !fpsStamp) renderer.render(world,camera);
+        syncAnimation();
       }
     },
     lock() {
@@ -660,7 +697,10 @@ export function mountGallery(canvas                   , data      , options     
       observer.disconnect();
       window.removeEventListener('keydown',down);
       window.removeEventListener('keyup',up);
-      window.removeEventListener('blur',blur);
+      window.removeEventListener('blur',resetInput);
+      window.removeEventListener('pagehide',visibility);
+      window.removeEventListener('pageshow',visibility);
+      document.removeEventListener('visibilitychange',visibility);
       document.removeEventListener('pointerlockchange',locked);
       canvas.removeEventListener('pointerdown',pointerDown);
       canvas.removeEventListener('pointermove',pointerMove);
