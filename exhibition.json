@@ -1,0 +1,135 @@
+{
+  "revision": 5,
+  "scene": {
+    "schemaVersion": 1,
+    "id": "exhibition",
+    "title": "사라지는 것들",
+    "description": "",
+    "surfaces": [
+      {
+        "id": "f46c791d-a1e7-4a54-91d1-4a1836c6e748",
+        "kind": "wall",
+        "a": {
+          "x": -8.989,
+          "z": -4
+        },
+        "b": {
+          "x": 3.011,
+          "z": -4.01
+        },
+        "height": 3.25,
+        "thickness": 0.18,
+        "openings": []
+      },
+      {
+        "id": "63a8804f-fb3e-4ab9-b26b-e77de068f03f",
+        "kind": "wall",
+        "a": {
+          "x": -9,
+          "z": 8
+        },
+        "b": {
+          "x": -8.989,
+          "z": -4
+        },
+        "height": 3.25,
+        "thickness": 0.18,
+        "openings": [
+          {
+            "id": "b207a3fe-fbd0-443a-a7e0-a77223746c40",
+            "width": 1.15,
+            "offset": 1.022,
+            "height": 2.22
+          }
+        ]
+      },
+      {
+        "id": "c799aa04-4fbe-4b37-9df4-fa029ab2f128",
+        "kind": "wall",
+        "a": {
+          "x": 3,
+          "z": 8
+        },
+        "b": {
+          "x": -9,
+          "z": 8
+        },
+        "height": 3.25,
+        "thickness": 0.18,
+        "openings": []
+      },
+      {
+        "id": "57632356-33f2-4c37-8518-ec92e014a801",
+        "kind": "wall",
+        "a": {
+          "x": 3,
+          "z": -4
+        },
+        "b": {
+          "x": 3,
+          "z": 8
+        },
+        "height": 3.25,
+        "thickness": 0.18,
+        "openings": []
+      }
+    ],
+    "artworks": [
+      {
+        "assetId": "816cfe90-2835-4c66-b4b7-821f0101c238",
+        "pixelWidth": 2048,
+        "pixelHeight": 1365,
+        "id": "d335b7e5-9a59-44fa-bdf9-023eca2729f9",
+        "title": "02_셔터 앞의 해바라기",
+        "artist": "",
+        "description": ""
+      },
+      {
+        "assetId": "af6191cf-cba5-4001-88c8-ea9edc390598",
+        "pixelWidth": 2048,
+        "pixelHeight": 1358,
+        "id": "3ec4c636-c24d-4e86-8386-cb258814869b",
+        "title": "아침 햇살 위의 침묵",
+        "artist": "이원희",
+        "description": "간단한 설명"
+      }
+    ],
+    "placements": [
+      {
+        "id": "170660d6-5ccb-4d4b-acdd-407a0d53dfe6",
+        "artId": "3ec4c636-c24d-4e86-8386-cb258814869b",
+        "surfaceId": "f46c791d-a1e7-4a54-91d1-4a1836c6e748",
+        "side": 1,
+        "width": 1.5,
+        "offset": 6,
+        "height": 1.6,
+        "frame": true,
+        "caption": true
+      },
+      {
+        "id": "a46a9d72-c5de-49d4-8fe5-06d5dc871056",
+        "artId": "d335b7e5-9a59-44fa-bdf9-023eca2729f9",
+        "surfaceId": "c799aa04-4fbe-4b37-9df4-fa029ab2f128",
+        "side": 1,
+        "width": 1.45,
+        "offset": 1.061,
+        "height": 1.58,
+        "frame": true,
+        "caption": true
+      }
+    ],
+    "appearance": {
+      "wall": "#ffffff",
+      "floor": "#bdbbb5",
+      "ceiling": "#ffffff",
+      "ambient": 1.45,
+      "spot": 9,
+      "spotAngle": 0
+    },
+    "spawn": {
+      "x": 1.25,
+      "z": 2.25,
+      "yaw": 0
+    }
+  }
+}
