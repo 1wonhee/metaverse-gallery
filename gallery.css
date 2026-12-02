@@ -269,23 +269,36 @@ legend{font-size:11px;padding:0 3px}
 .viewer-panel .exhibition-description{color:var(--muted)}
 .viewer-panel .exhibition-copy{padding:18px}
 .viewer-panel .exhibition-copy h2{font-size:clamp(23px,4vw,32px)}
-.viewer-works-header{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:48px;padding:2px 13px;border-bottom:1px solid var(--line)}
-.viewer-works-header h2{font-size:14px;font-weight:700}
-.viewer-works-header button{font-size:12px;min-height:44px;padding-inline:8px}
-#viewer-works ul{list-style:none;padding:0 10px;margin:0}
-#viewer-works li{display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;gap:8px;padding:5px 0}
-#viewer-works li + li{border-top:1px solid var(--line)}
-#viewer-works li img{width:40px;height:40px;object-fit:contain;background:#fff1}
-#viewer-works li button{min-height:44px;border:0;background:transparent;text-align:left;font-size:12px}
-#viewer-works li .viewer-work-title{padding:4px 0;font-weight:650;overflow-wrap:anywhere}
-#viewer-works li .viewer-jump{padding:4px 7px;color:var(--accent);white-space:nowrap}
-#viewer-works li button:hover{text-decoration:underline}
+#viewer-works{width:min(362px,calc(100vw - var(--viewer-left) - var(--viewer-right)))}
+.viewer-works-header{
+  position:sticky;top:0;z-index:1;background:#272823;border-bottom:1px solid var(--line);
+}
+.viewer-works-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:52px;padding:3px 12px}
+.viewer-works-heading h2{font-size:16px;font-weight:650}
+.viewer-works-heading button{font-size:12px;min-height:44px;padding-inline:8px}
+.viewer-work-list{list-style:none;padding:3px 10px 6px;margin:0}
+.viewer-work-list li{display:flex;align-items:center;gap:6px;padding:4px 0}
+.viewer-work-list li + li{border-top:1px solid var(--line)}
+.viewer-work-list .viewer-work-open{
+  flex:1 1 auto;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);
+  align-items:center;gap:9px;min-height:54px;padding:4px;line-height:1.4;text-align:left;
+  color:inherit;border:0;border-radius:5px;background:transparent;cursor:pointer
+}
+.viewer-work-open img{
+  display:block;width:clamp(42px,13vw,54px);height:46px;object-fit:contain;background:#141412;border-radius:3px;
+}
+.viewer-work-title{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.viewer-work-open:hover,.viewer-work-open:focus-visible{background:#ffffff12}
 .viewer-panel > p{padding:10px 14px}
-.viewer-navigation-notice{font-size:12px;color:#ffe0b7;border-top:1px solid var(--line)}
-.viewer-room{display:flex;justify-content:space-between;align-items:center;min-height:44px;gap:10px;padding:2px 13px;background:rgb(255 255 255 / 8%)}
-.viewer-room h2{font-size:13px;font-weight:700}
-.viewer-room button{min-height:42px;padding:3px 6px;border:0;background:none;color:var(--accent);font-size:12px;font-weight:650}
-.viewer-room button:hover{text-decoration:underline}
+.viewer-navigation-notice{padding:0 12px 10px;font-size:12px;color:#ffe0b7}
+.viewer-room{display:flex;justify-content:space-between;align-items:center;min-height:44px;gap:8px;padding:0 10px 0 14px;background:#ffffff09}
+.viewer-room h3{margin:0;font-size:13px;font-weight:600;color:var(--muted)}
+.viewer-jump{
+  flex:none;display:flex;align-items:center;justify-content:center;gap:4px;min-height:44px;padding:0 7px;
+  color:var(--accent);font-size:12px;font-weight:600;white-space:nowrap;border:0;border-radius:5px;background:transparent;cursor:pointer
+}
+.viewer-jump svg{width:14px;height:14px}
+.viewer-jump:hover,.viewer-jump:focus-visible{background:#ffffff18}
 .viewer-help,.viewer-fullscreen-notice{left:auto;right:0;width:min(297px,calc(100vw - var(--viewer-left) - var(--viewer-right)))}
 .viewer-help{padding:15px 17px}
 .viewer-help h2{font-size:16px}
@@ -309,9 +322,9 @@ legend{font-size:11px;padding:0 3px}
 }
 @media (max-height:540px) and (orientation:landscape) and (pointer:coarse){
   .viewer.is-walking .viewer-panel{width:min(310px,46vw);max-height:min(55dvh,calc(100dvh - 133px))}
+  .viewer.is-walking #viewer-works{width:min(330px,48vw)}
   .viewer.is-walking .joystick{width:70px;height:70px}
   .viewer.is-walking .nearby-work{left:calc(var(--viewer-left) + 82px);right:calc(var(--viewer-right) + 56px);bottom:var(--viewer-bottom)}
-
 }
 
 .exhibition-entrance{

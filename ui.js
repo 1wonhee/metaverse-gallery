@@ -204,6 +204,7 @@ const viewerIcon={
   previous:'m14 6-6 6 6 6',
   next:'m10 6 6 6-6 6',
   close:'m6 6 12 12 M18 6 6 18',
+  go:'M4 12h15m-6-6 6 6-6 6',
 };
 
 function ViewerIcon({name}                               ) {
@@ -318,14 +319,16 @@ export function Viewer({scene,kind,onBack,showStudio=true}
     const placement=detailIndex<0?undefined:workOrder[detailIndex+step];
     if (placement) openWork(artworkById.get(placement.artId) ,placement.id);
   };
-  const workList=(placements            )=>placements.length ? h('ul',null,...placements.map(placement=>{
+  const workList=(placements            )=>placements.length ? h('ul',{className:'viewer-work-list'},...placements.map(placement=>{
     const art=artworkById.get(placement.artId);
     if (!art) return null;
     return h('li',{key:placement.id},
-      h('img',{src:photoUrl(art.assetId,'texture'),alt:'',loading:'lazy'}),
-      h('button',{type:'button',className:'viewer-work-title',onClick:()=>openWork(art,placement.id)},art.title),
+      h('button',{type:'button',className:'viewer-work-open','aria-haspopup':'dialog',onClick:()=>openWork(art,placement.id)},
+        h('img',{src:photoUrl(art.assetId,'texture'),alt:'',width:54,height:46,loading:'lazy',decoding:'async'}),
+        h('span',{className:'viewer-work-title'},art.title)),
       !noWebGL && h('button',{type:'button',className:'viewer-jump','aria-label':art.title+' 앞으로 이동',
-        onClick:()=>navigate(camera=>camera.jumpToArtwork(art.id,placement.id),'이 작품 앞으로 이동할 수 없습니다.')},'바로 이동'));
+        onClick:()=>navigate(camera=>camera.jumpToArtwork(art.id,placement.id),'이 작품 앞으로 이동할 수 없습니다.')},
+        h(ViewerIcon,{name:'go'}),h('span',null,'앞으로 이동')));
   })) : null;
   const showInfo=kind==='demo'||!!scene.description;
   const fullscreenLabel=fullscreen?'전체화면 닫기':fullscreenApi?'전체화면':'전체화면 사용 방법';
@@ -351,28 +354,30 @@ export function Viewer({scene,kind,onBack,showStudio=true}
           scene.description && h('p',{className:'exhibition-description'},scene.description))),
       h('aside',{id:'viewer-works',className:'viewer-panel',hidden:sidePanel!=='works','aria-labelledby':'viewer-works-title'},
         h('div',{className:'viewer-works-header'},
-          h('h2',{id:'viewer-works-title'},'작품 목록'),
-          !noWebGL && h('button',{type:'button',className:'quiet',onClick:()=>{
-            if (!navigation.current) return;
-            navigation.current.reset();
-            setSidePanel(null);
-            worksButton.current?.focus({preventScroll:true});
-          }},'처음 위치')),
+          h('div',{className:'viewer-works-heading'},
+            h('h2',{id:'viewer-works-title'},'작품 목록'),
+            !noWebGL && h('button',{type:'button',className:'quiet',onClick:()=>{
+              if (!navigation.current) return;
+              navigation.current.reset();
+              setSidePanel(null);
+              worksButton.current?.focus({preventScroll:true});
+            }},'처음 위치')),
+          navigationNotice && h('p',{className:'viewer-navigation-notice',role:'status'},navigationNotice)),
         ...rooms.map((room,index)=>{
           const door=room.entrance;
           const label=(index+1)+'관';
           if (!room.placements.length && (!door || noWebGL)) return null;
           return h('section',{key:label},
             h('div',{className:'viewer-room'},
-              h('h2',null,label),
+              h('h3',null,label),
               door && !noWebGL && h('button',{type:'button',className:'viewer-jump','aria-label':label+' 첫 출입문으로 바로 이동',
-                onClick:()=>navigate(camera=>camera.jumpToDoor(door),label+' 출입문 앞으로 이동할 수 없습니다.')},'바로 이동')
+                onClick:()=>navigate(camera=>camera.jumpToDoor(door),label+' 출입문 앞으로 이동할 수 없습니다.')},
+                h(ViewerIcon,{name:'go'}),h('span',null,'입구로 이동'))
             ),
             workList(room.placements));
         }),
         workList(ungrouped),
-        !scene.placements.length && h('p',{className:'muted'},'배치된 작품이 없습니다.'),
-        navigationNotice && h('p',{className:'viewer-navigation-notice',role:'status'},navigationNotice)
+        !scene.placements.length && h('p',{className:'muted'},'배치된 작품이 없습니다.')
       )
     ),
     h('div',{className:'viewer-top-actions'},
