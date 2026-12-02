@@ -35,8 +35,10 @@ function WorkImage({art}          ) {
       draggable:false,onError:()=>setFailed(true)});
 }
 
-function WorkDialog({art,index,total,onStep,onClose}  
                                                                               
+
+function WorkDialog({art,index,total,onStep,onClose,listOrigin}  
+                                                                                                         
  ) {
   const ref = useRef                        (null);
   const detail = useRef                     (null);
@@ -45,11 +47,12 @@ function WorkDialog({art,index,total,onStep,onClose}
   const canBrowse=total>1 && index>=0;
   useEffect(() => {
     const dialog = ref.current;
-    const trigger = document.activeElement;
+    const trigger = listOrigin?.button??document.activeElement;
     dialog?.showModal();
     return () => {
       dialog?.close();
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({preventScroll:true});
+      if (listOrigin?.panel.isConnected) listOrigin.panel.scrollTop=listOrigin.scrollTop;
     };
   },[]);
   useEffect(()=>{
@@ -187,8 +190,9 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,editor=false,on
       onPointerMove:move,onPointerUp:stop,onPointerCancel:stop,onLostPointerCapture:stop},
       h('span',{style:{transform:`translate(${stick.x*23}px,${stick.y*23}px)`}})),
     !failed && started && !artOpen && nearby && h('div',{className:'nearby-work'},
-      h('button',{onClick:()=>onArt(nearby.art,nearby.placementId),className:'nearby-work-button'},
-        h('strong',null,nearby.art.title),h('span',null,'자세히 보기 ↗'))),
+      h('button',{type:'button',className:'nearby-work-button','aria-haspopup':'dialog',
+        'aria-label':nearby.art.title+' 자세히 보기',onClick:()=>onArt(nearby.art,nearby.placementId)},
+        '자세히 보기',h(ViewerIcon,{name:'next'}))),
     textureError && h('span',{role:'status',className:'texture-note'},'일부 작품 이미지를 불러오지 못했습니다.'),
     overlay
   );
@@ -220,6 +224,7 @@ export function Viewer({scene,kind,onBack,showStudio=true}
  ) {
   const [started,setStarted]=useState(false);
   const [detail,setDetail]=useState               (null);
+  const [selectedPlacement,setSelectedPlacement]=useState             (null);
   const [noWebGL,setNoWebGL]=useState(false);
   const [sidePanel,setSidePanel]=useState            (null);
   const [fullscreen,setFullscreen]=useState(false);
@@ -237,6 +242,8 @@ export function Viewer({scene,kind,onBack,showStudio=true}
   const fadeLayer=useRef                     (null);
   const entranceButton=useRef                        (null);
   const worksButton=useRef                        (null);
+  const worksPanel=useRef                  (null);
+  const listOrigin=useRef                 (null);
   const viewer=useRef                     (null);
   const navigation=useRef                 (null);
   const exhibitionTitle='사라지는 것들';
@@ -281,6 +288,8 @@ export function Viewer({scene,kind,onBack,showStudio=true}
       setNoWebGL(false);
       setSidePanel(null);
       setNavigationNotice('');
+      setSelectedPlacement(null);
+      listOrigin.current=null;
       requestAnimationFrame(()=>entranceButton.current?.focus({preventScroll:true}));
     }
     setStarted(value);
@@ -357,7 +366,14 @@ export function Viewer({scene,kind,onBack,showStudio=true}
     const art=artworkById.get(placement.artId);
     if (!art) return null;
     return h('li',{key:placement.id},
-      h('button',{type:'button',className:'viewer-work-open','aria-haspopup':'dialog',onClick:()=>openWork(art,placement.id)},
+      h('button',{type:'button',className:'viewer-work-open','aria-haspopup':'dialog',
+        'data-selected':selectedPlacement===placement.id?'true':undefined,
+        onClick:(event           )=>{
+          const panel=worksPanel.current;
+          listOrigin.current=panel?{button:event.currentTarget                     ,panel,scrollTop:panel.scrollTop}:null;
+          setSelectedPlacement(placement.id);
+          openWork(art,placement.id);
+        }},
         h('img',{src:photoUrl(art.assetId,'texture'),alt:'',width:54,height:46,loading:'lazy',decoding:'async'}),
         h('span',{className:'viewer-work-title'},art.title)),
       !noWebGL && h('button',{type:'button',className:'viewer-jump','aria-label':art.title+' 앞으로 이동',
@@ -386,7 +402,7 @@ export function Viewer({scene,kind,onBack,showStudio=true}
       showInfo && h('aside',{id:'viewer-info',className:'viewer-panel',hidden:sidePanel!=='info'},
         h('div',{className:'exhibition-copy'},h('h2',null,scene.title),
           scene.description && h('p',{className:'exhibition-description'},scene.description))),
-      h('aside',{id:'viewer-works',className:'viewer-panel',hidden:sidePanel!=='works','aria-labelledby':'viewer-works-title'},
+      h('aside',{ref:worksPanel,id:'viewer-works',className:'viewer-panel',hidden:sidePanel!=='works','aria-labelledby':'viewer-works-title'},
         h('div',{className:'viewer-works-header'},
           h('div',{className:'viewer-works-heading'},
             h('h2',{id:'viewer-works-title'},'작품 목록'),
@@ -456,9 +472,13 @@ export function Viewer({scene,kind,onBack,showStudio=true}
   return h('div',{ref:viewer,className:'viewer is-walking'},
     h('main',{'aria-label':scene.title+' 3D 관람'},
       h(Viewport,{scene,started,setStarted:start,artOpen:!!detail||!!sidePanel||fullscreenNotice||moving,openingPlacement:firstPlacement?.id,
-        onArt:openWork,onFailure:setNoWebGL,navigation,overlay:controls})
+        onArt:(art    ,placementId       )=>{
+          listOrigin.current=null;
+          openWork(art,placementId);
+        },onFailure:setNoWebGL,navigation,overlay:controls})
     ),
     h('div',{ref:fadeLayer,className:`viewer-jump-fade${moving?' is-active':''}`,'aria-hidden':true}),
-    detail && h(WorkDialog,{art:detail.art,index:detailIndex,total:workOrder.length,onStep:stepWork,onClose:()=>setDetail(null)})
+    detail && h(WorkDialog,{art:detail.art,index:detailIndex,total:workOrder.length,
+      onStep:stepWork,onClose:()=>setDetail(null),listOrigin:listOrigin.current})
   );
 }

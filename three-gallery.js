@@ -61,16 +61,34 @@ export function mountGallery(canvas                   , data      , options     
   let model                                                  =null;
   let thirdPerson=false, followDistance=1;
   let arrivalFocus               =null;
+  let arrivalWeight=0, leavingArrival=false;
+  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
   const followLength=2.8;
   const obstacles                                    =[];
   const clearCamera=cameraSweep(obstacles);
   const eye=new T.Vector3(), followOffset=new T.Vector3(), focus=new T.Vector3();
-  function cameraOffset(angle       ,framed        ) {
-    const shoulder=framed ? (camera.aspect<.8?.82:.9) : (camera.aspect<.8?.4:.55);
+  function cameraOffset(angle       ,weight       ) {
+    const shoulder=camera.aspect<.8?T.MathUtils.lerp(.4,.82,weight):T.MathUtils.lerp(.55,.9,weight);
     const sine=Math.sin(angle), cosine=Math.cos(angle);
-    return followOffset.set(shoulder*cosine-followLength*sine,framed?.14:-.34,shoulder*sine+followLength*cosine);
+    return followOffset.set(shoulder*cosine-followLength*sine,T.MathUtils.lerp(-.34,.14,weight),shoulder*sine+followLength*cosine);
+  }
+  function leaveArrival() {
+    if (!arrivalFocus) return;
+    if (thirdPerson && !reducedMotion.matches) leavingArrival=true;
+    else {
+      arrivalFocus=null;
+      arrivalWeight=0;
+      leavingArrival=false;
+    }
   }
   const putCamera = (dt=0) => {
+    if (leavingArrival) {
+      arrivalWeight=Math.max(0,arrivalWeight-dt/.26);
+      if (!arrivalWeight) {
+        arrivalFocus=null;
+        leavingArrival=false;
+      }
+    }
     eye.set(position.x,EYE_HEIGHT,position.z);
     if (!thirdPerson || !avatar) {
       camera.rotation.set(pitch,-yaw,0,'YXZ');
@@ -79,7 +97,8 @@ export function mountGallery(canvas                   , data      , options     
       return;
     }
     const sine=Math.sin(yaw), cosine=Math.cos(yaw);
-    cameraOffset(yaw,!!arrivalFocus);
+    const framingWeight=T.MathUtils.smoothstep(arrivalWeight,0,1);
+    cameraOffset(yaw,framingWeight);
     const available=clearCamera(eye,followOffset);
     followDistance=Math.min(available,T.MathUtils.damp(followDistance,1,9,dt));
     camera.position.copy(eye).addScaledVector(followOffset,followDistance);
@@ -95,7 +114,8 @@ export function mountGallery(canvas                   , data      , options     
       const framing=1-T.MathUtils.smoothstep(Math.abs(pitch),.1,.65);
       focus.y=T.MathUtils.lerp(focus.y,Math.min(focus.y,framedY),framing);
     }
-    camera.lookAt(arrivalFocus??focus);
+    if (arrivalFocus) focus.lerp(arrivalFocus,framingWeight);
+    camera.lookAt(focus);
     avatar.position.set(position.x,0,position.z);
     avatar.rotation.y=-yaw;
     avatar.visible=followDistance>.34;
@@ -169,6 +189,7 @@ export function mountGallery(canvas                   , data      , options     
       const geometry=options.editor ? new T.BoxGeometry(width,height,surface.thickness) :
         finishedWall(surface,part,works,data.appearance.spot,data.appearance.spotAngle);
       const wall = new T.Mesh(geometry,white);
+      wall.userData.surfaceId=surface.id;
       wall.position.set(p.x,(part.top+part.bottom)/2,p.z);
       wall.rotation.y = rotation;
       world.add(wall);
@@ -208,7 +229,8 @@ export function mountGallery(canvas                   , data      , options     
     const picture = new T.Mesh(new T.PlaneGeometry(p.width,height),new T.MeshBasicMaterial({color:0xffffff, toneMapped:false}));
     picture.position.set(pt.x,p.height,pt.z);
     picture.rotation.y = rotation;
-    picture.userData = {art,placementId:p.id};
+    const workTarget={art,placementId:p.id,surfaceId:surface.id};
+    picture.userData=workTarget;
     picture.material.color.set(far.color);
     world.add(picture);
     visibleArtwork.push(picture);
@@ -232,7 +254,7 @@ export function mountGallery(canvas                   , data      , options     
       const moulding = new T.Mesh(geometry,frame);
       moulding.position.set(fpt.x,p.height,fpt.z);
       moulding.rotation.y = rotation;
-      if (!options.editor) moulding.userData={art,placementId:p.id};
+      if (!options.editor) moulding.userData=workTarget;
       world.add(moulding);
     }
     if (p.caption) {
@@ -240,19 +262,20 @@ export function mountGallery(canvas                   , data      , options     
       sheet.width = 1024;
       sheet.height = art.description?340: art.artist?265:190;
       const paint = sheet.getContext('2d') ;
-      paint.fillStyle = '#faf9f5';
+      paint.fillStyle = options.editor?'#faf9f5':'#eeede7';
       paint.fillRect(0,0,sheet.width,sheet.height);
-      paint.fillStyle = '#161715';
-      paint.font = '650 90px '+captionFont;
-      paintLine(paint,art.title,125,940);
+      paint.fillStyle = '#20211c';
+      paint.font = '650 88px '+captionFont;
+      paintLine(paint,art.title,117,948);
       if (art.artist) {
-        paint.font = '500 71px '+captionFont;
-        paintLine(paint,art.artist,218,940);
+        paint.fillStyle = '#44453d';
+        paint.font = '550 74px '+captionFont;
+        paintLine(paint,art.artist,214,948);
       }
       if (art.description) {
-        paint.fillStyle = '#35352f';
-        paint.font = '500 70px '+captionFont;
-        paintLine(paint,art.description,art.artist?300:226,940);
+        paint.fillStyle = '#4a4b43';
+        paint.font = '500 66px '+captionFont;
+        paintLine(paint,art.description,art.artist?297:215,948);
       }
       const texture = new T.CanvasTexture(sheet);
       texture.colorSpace = T.SRGBColorSpace;
@@ -265,11 +288,12 @@ export function mountGallery(canvas                   , data      , options     
       const tagWidth = Math.min(.91*captionScale,p.width*captionScale,available*sheet.width/sheet.height);
       const tagHeight=tagWidth*sheet.height/sheet.width;
       const tag = new T.Mesh(new T.PlaneGeometry(tagWidth,tagHeight),new T.MeshBasicMaterial({map:texture,toneMapped:false}));
-      const labelOffset=options.editor?p.offset:p.offset-p.side*(p.width-tagWidth)/2;
+      const visibleWidth=p.width+(p.frame?2*frameEdge:0);
+      const labelOffset=options.editor?p.offset:p.offset-p.side*(visibleWidth-tagWidth)/2;
       const labelPoint = onSurface(surface,labelOffset,p.side*(depth+0.014));
       tag.position.set(labelPoint.x,Math.max(tagHeight/2+.01,pictureBottom-captionGap-tagHeight/2),labelPoint.z);
       tag.rotation.y = rotation;
-      tag.userData={art,placementId:p.id};
+      tag.userData=workTarget;
       world.add(tag);
     }
     lightCandidates.push({p,surface,pt});
@@ -294,6 +318,8 @@ export function mountGallery(canvas                   , data      , options     
     yaw=angle;
     pitch=tilt;
     arrivalFocus=target;
+    arrivalWeight=target?1:0;
+    leavingArrival=false;
     followDistance=1;
     putCamera();
     lastUpdate=-Infinity;
@@ -329,7 +355,7 @@ export function mountGallery(canvas                   , data      , options     
           if (hit?.object!==picture) continue;
           const angle=Math.atan2(direction.x,-direction.z), tilt=Math.asin(direction.y);
           if (framed && thirdPerson) {
-            const offset=cameraOffset(angle,true);
+            const offset=cameraOffset(angle,1);
             sightOrigin.addScaledVector(offset,clearCamera(sightOrigin,offset));
             direction.subVectors(picture.position,sightOrigin).normalize();
             ray.set(sightOrigin,direction);
@@ -343,7 +369,7 @@ export function mountGallery(canvas                   , data      , options     
     return false;
   }
   function updateNearby(now       ) {
-    if (!options.onNearby || !touch.matches || !active || modal || now-lastNearbyCheck<120) return;
+    if (!options.onNearby || !active || modal || now-lastNearbyCheck<120) return;
     lastNearbyCheck=now;
     camera.updateMatrixWorld();
     const candidates = [];
@@ -437,7 +463,7 @@ export function mountGallery(canvas                   , data      , options     
   const mouseLike = (event              ) => event.pointerType === 'mouse' || event.pointerType === 'pen';
   let drag                                                     = null;
   const look = (dx       ,dy       ) => {
-    if (dx || (options.editor && dy)) arrivalFocus=null;
+    if (dx || (options.editor && dy)) leaveArrival();
     yaw += dx*0.0027;
     if (options.editor) pitch = Math.min(1.35,Math.max(-1.35,pitch-dy*0.0027));
     putCamera();
@@ -460,10 +486,22 @@ export function mountGallery(canvas                   , data      , options     
     drag.y=event.clientY;
     look(dx,dy);
   };
-  const pick = (x       ,y       ) => {
-    ray.setFromCamera(new T.Vector2(x,y),camera);
-    const contacts = ray.intersectObjects(world.children, false);
-    const hit = contacts.find(contact => contact.object instanceof T.Mesh);
+  const pick = (x       ,y       ,tolerance                     ) => {
+    const cast=(a       ,b       )=>{
+      ray.setFromCamera(new T.Vector2(a,b),camera);
+      return ray.intersectObjects(world.children,false).find(contact=>contact.object instanceof T.Mesh);
+    };
+    let hit=cast(x,y);
+    const wall=hit?.object.userData.surfaceId;
+    if (tolerance && wall && hit && !hit.object.userData.art && hit.distance<7) {
+      for (const [dx,dy] of [[0,tolerance.y],[0,-tolerance.y],[tolerance.x,0],[-tolerance.x,0]]) {
+        const edge=cast(x+dx,y+dy);
+        if (edge?.object.userData.art && edge.object.userData.surfaceId===wall && edge.distance<7) {
+          hit=edge;
+          break;
+        }
+      }
+    }
     if (hit?.object.userData.art && hit.distance <= 12) {
       options.onArt(hit.object.userData.art,hit.object.userData.placementId);
       return true;
@@ -477,7 +515,9 @@ export function mountGallery(canvas                   , data      , options     
     if (!same) return;
     const bounds = canvas.getBoundingClientRect();
     if (document.pointerLockElement === canvas) pick(0,0);
-    else pick((event.clientX-bounds.left)/bounds.width*2-1,-(event.clientY-bounds.top)/bounds.height*2+1);
+    else if (bounds.width && bounds.height) pick(
+      (event.clientX-bounds.left)/bounds.width*2-1,-(event.clientY-bounds.top)/bounds.height*2+1,
+      !options.editor && event.pointerType==='touch'?{x:16/bounds.width,y:16/bounds.height}:undefined);
   };
   const locked = () => options.onLock(document.pointerLockElement === canvas);
   const down = (e              ) => {
@@ -530,7 +570,7 @@ export function mountGallery(canvas                   , data      , options     
       const lateral = Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+joystick.x;
       const forward = Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'))-joystick.y;
       const turn=Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft'));
-      if (lateral || forward || turn) arrivalFocus=null;
+      if (lateral || forward || turn) leaveArrival();
       yaw += turn*dt*1.9;
       const speed=dt*2.35/Math.max(1,Math.hypot(lateral,forward));
       if (lateral || forward) position=walk(position,{

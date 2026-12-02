@@ -199,25 +199,25 @@ legend{font-size:11px;padding:0 3px}
   .viewer .texture-note{bottom:auto;top:12px;max-width:calc(100% - 24px)}
 }
 
-/* Visitor controls sit over the gallery only while walking on a touch screen. */
-.nearby-work{display:none}
+.viewer.is-walking .nearby-work{
+  display:flex;justify-content:center;position:absolute;pointer-events:none;
+  left:var(--viewer-left);right:var(--viewer-right);bottom:calc(var(--viewer-bottom) + 50px)
+}
+.nearby-work-button{
+  pointer-events:auto;display:inline-flex;align-items:center;gap:3px;min-height:44px;padding:5px 12px;
+  border-radius:99px;font-size:12px;font-weight:600;line-height:1.2;white-space:nowrap
+}
+.nearby-work-button svg{width:14px;height:14px}
 @media (max-width:950px) and (pointer:coarse){
   .viewer.is-walking .viewport canvas:focus{outline:0}
-  .viewer.is-walking .viewport-tools button,.nearby-work-button{
+  .viewer.is-walking .viewport-tools button{
     border-radius:100px;
     min-height:44px;padding:8px 14px;font-size:12px;font-weight:600;
   }
   .viewer.is-walking .nearby-work{
-    display:flex;justify-content:flex-end;position:absolute;
-    right:var(--viewer-right);bottom:calc(var(--viewer-bottom) + 50px);
+    justify-content:flex-end;
     left:calc(var(--viewer-left) + 90px);
   }
-  .nearby-work-button{
-    min-width:0;max-width:100%;border-radius:14px;text-align:left;line-height:1.35;
-  }
-  .nearby-work-button strong,.nearby-work-button span{display:block}
-  .nearby-work-button strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .nearby-work-button span{color:#e3e6de;font-size:11px;margin-top:2px}
 }
 
 .viewer.is-walking{
@@ -290,7 +290,8 @@ legend{font-size:11px;padding:0 3px}
   display:block;width:clamp(42px,13vw,54px);height:46px;object-fit:contain;background:#141412;border-radius:3px;
 }
 .viewer-work-title{font-size:14px;font-weight:600;overflow-wrap:anywhere}
-.viewer-work-open:hover,.viewer-work-open:focus-visible{background:#ffffff12}
+.viewer-work-open:hover,.viewer-work-open:focus-visible,.viewer-work-open[data-selected="true"]{background:#ffffff12}
+.viewer-work-open[data-selected="true"]{box-shadow:inset 2px 0 #e8e5d7}
 .viewer-panel > p{padding:10px 14px}
 .viewer-navigation-notice{padding:0 12px 10px;font-size:12px;color:#ffe0b7}
 .viewer-room{display:flex;justify-content:space-between;align-items:center;min-height:44px;gap:8px;padding:0 10px 0 14px;background:#ffffff09}
