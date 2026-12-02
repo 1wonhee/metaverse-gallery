@@ -404,8 +404,8 @@ export function Viewer({scene,kind,onBack,showStudio=true}
       h('div',{className:'entrance-content'},
         h('h1',null,isNamedExhibition?`《${exhibitionTitle}》`:scene.title),
         isNamedExhibition && h('p',{className:'entrance-subtitle',lang:'en'},'Things That Disapear'),
-        h('button',{ref:entranceButton,type:'button',className:'primary enter',disabled:preparing,onClick:enter},
-          h('span',{role:'status'},preparing?'전시장 준비 중…':'입장하기'))
+        h('button',{ref:entranceButton,type:'button',className:'primary enter',disabled:preparing,'aria-busy':preparing,onClick:enter},
+          preparing?'전시장 준비 중…':'입장하기')
       )
     );
   }
