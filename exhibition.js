@@ -4,7 +4,10 @@ import {h, Viewer} from './ui.js';
 
 const root=createRoot(document.getElementById('root') );
 try {
-  const response=await fetch(new URL('./exhibition.json',import.meta.url));
+  const module=new URL(import.meta.url);
+  const snapshot=new URL('./exhibition.json',module);
+  snapshot.search=module.search;
+  const response=await fetch(snapshot);
   if (!response.ok) throw new Error('Exhibition could not be loaded.');
   const {scene}=await response.json();
   const error=validate(scene,true);

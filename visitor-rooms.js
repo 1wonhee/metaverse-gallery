@@ -110,7 +110,7 @@ export function visitorRooms(scene      )        {
         const position=[.9,1.22,.62,.4].map(distance=>onSurface(surface,door.offset,side*(surface.thickness/2+distance)))
           .find(p=>inside(p,face.polygon) && !collides(p,scene.surfaces));
         if (position) {
-          entrance={...position,yaw:Math.atan2(side*normal.x,-side*normal.z)*180/Math.PI};
+          entrance={...position,yaw:Math.atan2(-side*normal.x,side*normal.z)*180/Math.PI};
           break;
         }
       }

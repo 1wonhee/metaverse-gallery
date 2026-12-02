@@ -9,9 +9,10 @@ export function wallFinish(surface        , side       , offset       , height  
   let wash=0;
   for (const work of works) {
     if (work.side!==side) continue;
-    const spread=Math.max(.76,work.width*.84);
+    const spread=T.MathUtils.clamp(work.width*.56,.57,1.75);
+    const rise=T.MathUtils.clamp(work.width*.52,.57,1.28);
     const x=(offset-work.offset)/spread;
-    const y=(height-work.height-.52)/.96;
+    const y=(height-work.height-Math.min(.48,work.width*.26))/rise;
     wash=Math.max(wash,Math.exp(-(x*x+y*y)/2));
   }
   return base-contact+wash*Math.min(.21,spot*.02);
@@ -95,7 +96,7 @@ export function finishTexture(floor        ) {
   return texture;
 }
 
-export function slimFrame(width       ,height       ,edge       ) {
+export function slimFrame(width       ,height       ,edge       ,depth       ) {
   const outerX=width/2+edge, outerY=height/2+edge;
   const inset=Math.min(.002,width*.08,height*.08);
   const innerX=width/2-inset, innerY=height/2-inset;
@@ -112,7 +113,7 @@ export function slimFrame(width       ,height       ,edge       ) {
   opening.lineTo(-innerX,innerY);
   opening.closePath();
   outline.holes.push(opening);
-  return new T.ExtrudeGeometry(outline,{depth:.027,bevelSize:inset,bevelThickness:.002,bevelSegments:1});
+  return new T.ExtrudeGeometry(outline,{depth,bevelSize:inset,bevelThickness:.002,bevelSegments:1});
 }
 
 export function visitorShadowTexture() {

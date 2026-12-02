@@ -21,6 +21,7 @@ export function photoUrl(assetId        , variant = 'display') {
                                             
                                                     
                                 
+                                      
                           
                          
   
@@ -53,12 +54,14 @@ export function mountGallery(canvas                   , data      , options     
   let joystick = {x:0,y:0};
   let active = false;
   let modal = false;
+  let contextLost=false;
   let pageHidden=false;
   let background=!options.editor && !!document.hidden;
   let yaw = data.spawn.yaw * Math.PI / 180;
+  let avatarFacing=yaw;
   let pitch = 0;
   let position = {x:data.spawn.x,z:data.spawn.z};
-  let openingPose={position,yaw,pitch};
+  let openingPose={position,yaw,pitch,target:null                  };
   let openingPlacement=options.openingPlacement;
   let avatar             =null;
   let fallback                                          =null;
@@ -72,10 +75,12 @@ export function mountGallery(canvas                   , data      , options     
   const obstacles                                    =[];
   const clearCamera=cameraSweep(obstacles);
   const eye=new T.Vector3(), followOffset=new T.Vector3(), focus=new T.Vector3();
+  const arrivalFollowLength=()=>T.MathUtils.lerp(2.8,1.8,T.MathUtils.smoothstep(camera.aspect,.65,1.25));
   function cameraOffset(angle       ,weight       ,blend       ) {
     const shoulder=(camera.aspect<.8?T.MathUtils.lerp(.4,.82,weight):T.MathUtils.lerp(.55,.9,weight))*blend;
     const sine=Math.sin(angle), cosine=Math.cos(angle);
-    return followOffset.set(shoulder*cosine-followLength*sine,T.MathUtils.lerp(-.34,.14,weight),shoulder*sine+followLength*cosine);
+    const distance=T.MathUtils.lerp(followLength,arrivalFollowLength(),weight);
+    return followOffset.set(shoulder*cosine-distance*sine,T.MathUtils.lerp(-.34,.14,weight),shoulder*sine+distance*cosine);
   }
   function availableCamera(origin          ,offset          ) {
     const extension=1.12;
@@ -139,7 +144,7 @@ export function mountGallery(canvas                   , data      , options     
     if (arrivalFocus) focus.lerp(arrivalFocus,framingWeight);
     camera.lookAt(focus);
     avatar.position.set(position.x,0,position.z);
-    avatar.rotation.y=-yaw;
+    avatar.rotation.y=-avatarFacing;
     avatar.visible=showAvatar;
   };
   putCamera();
@@ -245,7 +250,9 @@ export function mountGallery(canvas                   , data      , options     
     const {tangent} = surfaceAxes(surface);
     const rotation = -Math.atan2(tangent.z,tangent.x)+(p.side===-1?Math.PI:0);
     const depth = surface.thickness/2;
-    const pt = onSurface(surface,p.offset,p.side*(depth+0.035));
+    const frameDepth=T.MathUtils.clamp(p.width*.017,.018,.032);
+    const printDepth=options.editor?.035:p.frame ? .008+frameDepth-.004 : .012;
+    const pt = onSurface(surface,p.offset,p.side*(depth+printDepth));
     const height = p.width*art.pixelHeight/art.pixelWidth;
     const picture = new T.Mesh(new T.PlaneGeometry(p.width,height),new T.MeshBasicMaterial({color:0xffffff, toneMapped:false}));
     picture.position.set(pt.x,p.height,pt.z);
@@ -269,9 +276,9 @@ export function mountGallery(canvas                   , data      , options     
       world.add(print);
     }
     if (p.frame) {
-      const fpt = onSurface(surface,p.offset,p.side*(depth+(options.editor?.014:.005)));
+      const fpt = onSurface(surface,p.offset,p.side*(depth+(options.editor?.014:.008)));
       const geometry=options.editor ? new T.BoxGeometry(p.width+2*frameEdge,height+2*frameEdge,.035) :
-        slimFrame(p.width,height,frameEdge);
+        slimFrame(p.width,height,frameEdge,frameDepth);
       const moulding = new T.Mesh(geometry,frame);
       moulding.position.set(fpt.x,p.height,fpt.z);
       moulding.rotation.y = rotation;
@@ -303,14 +310,13 @@ export function mountGallery(canvas                   , data      , options     
       texture.anisotropy = Math.min(12,renderer.capabilities.getMaxAnisotropy());
       ownedTextures.add(texture);
       const pictureBottom = p.height-height/2;
-      const captionGap = options.editor ? .045 : .085+(p.frame ? frameEdge : 0);
+      const captionGap = options.editor ? .045 : .103+(p.frame ? frameEdge : 0);
       const captionScale = options.editor ? 1 : .41;
       const available = Math.max(.01,pictureBottom-captionGap-.01);
       const tagWidth = Math.min(.91*captionScale,p.width*captionScale,available*sheet.width/sheet.height);
       const tagHeight=tagWidth*sheet.height/sheet.width;
       const tag = new T.Mesh(new T.PlaneGeometry(tagWidth,tagHeight),new T.MeshBasicMaterial({map:texture,toneMapped:false}));
-      const visibleWidth=p.width+(p.frame?2*frameEdge:0);
-      const labelOffset=options.editor?p.offset:p.offset-p.side*(visibleWidth-tagWidth)/2;
+      const labelOffset=options.editor?p.offset:p.offset-p.side*(p.width-tagWidth)/2;
       const labelPoint = onSurface(surface,labelOffset,p.side*(depth+0.014));
       tag.position.set(labelPoint.x,Math.max(tagHeight/2+.01,pictureBottom-captionGap-tagHeight/2),labelPoint.z);
       tag.rotation.y = rotation;
@@ -337,6 +343,7 @@ export function mountGallery(canvas                   , data      , options     
     drag=null;
     position=next;
     yaw=angle;
+    avatarFacing=yaw;
     pitch=tilt;
     arrivalFocus=target;
     arrivalWeight=target?1:0;
@@ -348,24 +355,28 @@ export function mountGallery(canvas                   , data      , options     
     lastNearbyCheck=-Infinity;
     nearbyPlacement=null;
     options.onNearby?.(null,'');
-    if (modal && !background && !options.editor) {
+    if (modal && !background && !contextLost && !options.editor) {
       const now=performance.now();
       updateResources(now);
       renderer.render(world,camera);
     }
   }
-  function jumpToArtwork(artId       , placementId        ,framedArrival=true) {
+  function jumpToArtwork(artId       , placementId        ) {
     world.updateMatrixWorld(true);
+    const framed=!options.editor;
+    const composition=new T.PerspectiveCamera(camera.fov,camera.aspect,camera.near,camera.far);
+    const corner=new T.Vector3();
     for (const {p,surface} of lightCandidates) {
       if (p.artId!==artId || (placementId && p.id!==placementId)) continue;
       const picture = visibleArtwork.find(item=>item.userData.placementId===p.id) ;
       const halfAngle = Math.tan(T.MathUtils.degToRad(camera.fov/2));
       const artworkHeight = (picture.geometry                   ).parameters.height;
-      const framed=framedArrival && !options.editor;
-      const fitDistance=framed ? Math.max(p.width/(camera.aspect*1.3),artworkHeight/.92)/halfAngle :
+      const fitDistance=framed ? Math.max(p.width/(camera.aspect*1.5),artworkHeight/1.44)/halfAngle :
         Math.max(p.width/camera.aspect,artworkHeight)*.65/halfAngle;
-      const preferred=T.MathUtils.clamp(fitDistance-(framed && thirdPerson?followLength:0),framed?1:1.45,5.5);
-      for (const distance of [preferred,preferred*.8,1.2,.85,.55,.32]) {
+      const preferred=T.MathUtils.clamp(fitDistance-(framed && thirdPerson?arrivalFollowLength():0),framed?1.25:1.45,5.5);
+      const distances=[preferred,preferred+.65,preferred+1.3,2.4,3.4,preferred*.8,.85,.55,.32];
+      let best                                                                 =null;
+      for (const distance of new Set(distances)) {
         for (const offset of [0,.42,-.42,.84,-.84]) {
           const next = onSurface(surface,p.offset+offset,p.side*(surface.thickness/2+distance));
           if (next.x<=bounds.minX || next.x>=bounds.maxX || next.z<=bounds.minZ || next.z>=bounds.maxZ ||
@@ -384,10 +395,20 @@ export function mountGallery(canvas                   , data      , options     
             ray.set(sightOrigin,direction);
             if (ray.intersectObjects(world.children,false).find(contact=>contact.object instanceof T.Mesh)?.object!==picture) continue;
           }
-          restorePose(next,angle,tilt,framed?picture.position:null);
-          return true;
+          if (!framed) {restorePose(next,angle,tilt);return true;}
+          composition.position.copy(sightOrigin);
+          composition.lookAt(picture.position);
+          composition.updateMatrixWorld(true);
+          let crop=0;
+          for (const x of [-p.width/2,p.width/2]) for (const y of [-artworkHeight/2,artworkHeight/2]) {
+            corner.set(x,y,0).applyMatrix4(picture.matrixWorld).project(composition);
+            crop=Math.max(crop,Math.abs(corner.x),Math.abs(corner.y));
+          }
+          if (crop<=.82) {restorePose(next,angle,tilt,picture.position);return true;}
+          if (!best || crop<best.crop) best={next,angle,tilt,crop};
         }
       }
+      if (best) {restorePose(best.next,best.angle,best.tilt,picture.position);return true;}
     }
     return false;
   }
@@ -606,6 +627,12 @@ export function mountGallery(canvas                   , data      , options     
     options.onInputReset?.();
   };
   let portrait                  ;
+  function positionOpening() {
+    if (!openingPlacement || !thirdPerson || portrait===undefined) return;
+    const first=data.placements.find(placement=>placement.id===openingPlacement);
+    openingPlacement=undefined;
+    if (first && jumpToArtwork(first.artId,first.id)) openingPose={position,yaw,pitch,target:arrivalFocus};
+  }
   const resize = () => {
     const {clientWidth:w,clientHeight:h} = canvas;
     if (!w || !h) return;
@@ -618,12 +645,8 @@ export function mountGallery(canvas                   , data      , options     
     camera.aspect = w/h;
     if (!options.editor) camera.fov=T.MathUtils.lerp(54,70,T.MathUtils.clamp((1.1-camera.aspect)/.65,0,1));
     camera.updateProjectionMatrix();
-    if (openingPlacement) {
-      const first=data.placements.find(placement=>placement.id===openingPlacement);
-      openingPlacement=undefined;
-      if (first && jumpToArtwork(first.artId,first.id,false)) openingPose={position,yaw,pitch};
-    }
-    if (modal && !background && !options.editor) {
+    positionOpening();
+    if (modal && !background && !contextLost && !options.editor) {
       putCamera();
       renderer.render(world,camera);
     }
@@ -657,8 +680,15 @@ export function mountGallery(canvas                   , data      , options     
         x:(Math.cos(yaw)*lateral+Math.sin(yaw)*forward)*speed,
         z:(Math.sin(yaw)*lateral-Math.cos(yaw)*forward)*speed
       },data.surfaces,bounds);
+      const dx=position.x-previousPosition.x, dz=position.z-previousPosition.z;
+      const distance=Math.hypot(dx,dz);
+      if (thirdPerson) {
+        const heading=(distance>.0003?Math.atan2(dx,-dz):yaw)-avatarFacing;
+        const turn=T.MathUtils.damp(0,Math.atan2(Math.sin(heading),Math.cos(heading)),12,dt);
+        avatarFacing+=turn;
+        (model??fallback)?.step(dt,distance);
+      }
       putCamera(dt);
-      if (thirdPerson) (model??fallback)?.step(dt,Math.hypot(position.x-previousPosition.x,position.z-previousPosition.z));
     }
     if (!active && now-fpsStamp < 110) return;
     fpsStamp=now;
@@ -669,7 +699,7 @@ export function mountGallery(canvas                   , data      , options     
   }
   function syncAnimation() {
     previous=undefined;
-    renderer.setAnimationLoop(background || (modal && !options.editor)?null:renderFrame);
+    renderer.setAnimationLoop(background || contextLost || (modal && !options.editor)?null:renderFrame);
   }
   function visibility(event      ) {
     if (event.type==='pagehide') pageHidden=true;
@@ -681,10 +711,25 @@ export function mountGallery(canvas                   , data      , options     
     if (!background) resize();
     syncAnimation();
   }
+  function loseContext(event      ) {
+    event.preventDefault();
+    contextLost=true;
+    resetInput();
+    syncAnimation();
+    options.onContextLoss?.(true);
+  }
+  function restoreContext() {
+    contextLost=false;
+    if (!background) resize();
+    syncAnimation();
+    options.onContextLoss?.(false);
+  }
   if (!options.editor) {
     document.addEventListener('visibilitychange',visibility);
     window.addEventListener('pagehide',visibility);
     window.addEventListener('pageshow',visibility);
+    canvas.addEventListener('webglcontextlost',loseContext);
+    canvas.addEventListener('webglcontextrestored',restoreContext);
   }
   syncAnimation();
   return {
@@ -704,7 +749,7 @@ export function mountGallery(canvas                   , data      , options     
         if (document.pointerLockElement===canvas) document.exitPointerLock();
       }
       if (!options.editor) {
-        if (value && !background && !fpsStamp) renderer.render(world,camera);
+        if (value && !background && !contextLost && !fpsStamp) renderer.render(world,camera);
         syncAnimation();
       }
     },
@@ -712,7 +757,12 @@ export function mountGallery(canvas                   , data      , options     
       if (matchMedia('(pointer:coarse)').matches || !canvas.requestPointerLock) return;
       try { canvas.requestPointerLock()?.catch?.(()=>{}); } catch { /* Drag controls remain available. */ }
     },
-    stick(x       ,y       ) { joystick={x,y}; },
+    stick(x       ,y       ) {
+      const magnitude=Math.hypot(x,y);
+      const intensity=T.MathUtils.clamp((magnitude-.1)/.9,0,1)**1.4;
+      const gain=options.editor?1:magnitude?intensity/magnitude:0;
+      joystick={x:x*gain,y:y*gain};
+    },
     setThirdPerson(value        ) {
       if (options.editor || thirdPerson===value) return;
       if (value && !avatar) {
@@ -738,10 +788,12 @@ export function mountGallery(canvas                   , data      , options     
         });
       }
       thirdPerson=value;
+      avatarFacing=yaw;
       followDistance=1;
       showAvatar=true;
       nearbyPlacement=null;
       options.onNearby?.(null,'');
+      positionOpening();
       putCamera();
     },
     jumpToArtwork,
@@ -750,7 +802,7 @@ export function mountGallery(canvas                   , data      , options     
       restorePose({x:door.x,z:door.z},T.MathUtils.degToRad(door.yaw));
       return true;
     },
-    reset() { restorePose(openingPose.position,openingPose.yaw,openingPose.pitch); },
+    reset() { restorePose(openingPose.position,openingPose.yaw,openingPose.pitch,openingPose.target); },
     dispose() {
       disposed=true;
       model?.dispose();
@@ -768,6 +820,8 @@ export function mountGallery(canvas                   , data      , options     
       canvas.removeEventListener('pointerup',pointerUp);
       canvas.removeEventListener('pointercancel',cancel);
       canvas.removeEventListener('pointerleave',clearHover);
+      canvas.removeEventListener('webglcontextlost',loseContext);
+      canvas.removeEventListener('webglcontextrestored',restoreContext);
       clearHover();
       if (document.pointerLockElement===canvas) document.exitPointerLock();
       for (const slot of textures.values()) slot.map?.dispose();

@@ -32,6 +32,7 @@ export async function loadVisitorModel(url=VISITOR_MODEL_URL) {
   const {scene,animations}=await new GLTFLoader().loadAsync(url);
   const idleClip=animations.find(clip=>clip.name==='Idle');
   const walkClip=animations.find(clip=>clip.name==='Walk');
+  const runClip=animations.find(clip=>clip.name==='Run');
   scene.updateMatrixWorld(true);
   const bounds=new T.Box3().setFromObject(scene,true);
   const height=bounds.max.y-bounds.min.y;
@@ -49,6 +50,7 @@ export async function loadVisitorModel(url=VISITOR_MODEL_URL) {
   group.add(scene);
   const mixer=new T.AnimationMixer(scene);
   const idle=mixer.clipAction(idleClip), walk=mixer.clipAction(walkClip);
+  const run=runClip?mixer.clipAction(runClip):null;
   let playing=idle;
   idle.play();
   mixer.update(0);
@@ -56,13 +58,15 @@ export async function loadVisitorModel(url=VISITOR_MODEL_URL) {
     group,
     step(dt       ,distance       ) {
       const speed=dt>0?distance/dt:0;
-      const next=speed>.07?walk:idle;
-      if (next===walk) walk.setEffectiveTimeScale(T.MathUtils.clamp(speed/1.85,.65,1.32)*1.25);
+      const next=speed<.075?idle:run && speed>(playing===run?1.37:1.58)?run:walk;
       if (playing!==next) {
         next.reset().play();
-        playing.crossFadeTo(next,.18,false);
+        playing.crossFadeTo(next,.14,false);
         playing=next;
       }
+      // Reference speeds are sampled from the planted foot at the gallery's model scale.
+      if (next===walk) walk.setEffectiveTimeScale(T.MathUtils.clamp(speed/.84,.14,1.95));
+      if (run && next===run) run.setEffectiveTimeScale(T.MathUtils.clamp(speed/1.92,.7,1.45));
       mixer.update(dt);
     },
     dispose() {
