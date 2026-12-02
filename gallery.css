@@ -234,8 +234,8 @@ legend{font-size:11px;padding:0 3px}
 .viewer.is-walking .nearby-work{
   position:absolute;z-index:1;visibility:hidden;pointer-events:none;
   left:clamp(calc(var(--viewer-left) + 108px),var(--photo-x,0%),calc(100% - var(--viewer-right)));
-  top:clamp(calc(var(--viewer-top) + 51px),var(--photo-y,0%),calc(100% - var(--viewer-bottom)));
-  transform:translate(calc(-100% - 6px),calc(-100% - 6px))
+  top:calc(var(--photo-y,0%) + 6px);
+  transform:translateX(-100%)
 }
 .viewer.is-walking :is(.viewport-tools,.joystick){z-index:2}
 .nearby-work-button{

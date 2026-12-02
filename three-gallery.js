@@ -341,6 +341,7 @@ export function mountGallery(canvas                   , data      , options     
   let nearbyPicture                                   =null;
   const projection = new T.Vector3();
   const photoCorner = new T.Vector3();
+  const photoLowerLeft = new T.Vector3();
   const direction = new T.Vector3();
   const sightOrigin = new T.Vector3();
   function restorePose(next                ,angle       ,tilt=0,target               =null) {
@@ -425,12 +426,16 @@ export function mountGallery(canvas                   , data      , options     
   function projectPhotoCorner(picture                              ) {
     const {width,height}=picture.geometry.parameters;
     photoCorner.set(width*.5,-height*.5,0).applyMatrix4(picture.matrixWorld).project(camera);
-    if (Math.abs(photoCorner.z)>1) return null;
+    photoLowerLeft.set(-width*.5,-height*.5,0).applyMatrix4(picture.matrixWorld).project(camera);
+    if (Math.abs(photoCorner.z)>1 || Math.abs(photoLowerLeft.z)>1) return null;
     if (Math.abs(photoCorner.x)>.99 || Math.abs(photoCorner.y)>.98) {
       projection.copy(picture.position).project(camera);
       if (Math.abs(projection.x)>.99 || Math.abs(projection.y)>.98 || Math.abs(projection.z)>1) return null;
     }
-    return {x:T.MathUtils.clamp((photoCorner.x+1)*50,1,99),y:T.MathUtils.clamp((1-photoCorner.y)*50,1,99)};
+    const bottom=(1-Math.min(photoCorner.y,photoLowerLeft.y))*50;
+    // Reserve room for the control below the photo instead of covering the print.
+    if ((1-bottom/100)*canvas.clientHeight<58) return null;
+    return {x:T.MathUtils.clamp((photoCorner.x+1)*50,1,99),y:Math.max(0,bottom)};
   }
   function updateNearby(now       ,force=false) {
     if (!options.onNearby || !active || modal || background || contextLost) return;
