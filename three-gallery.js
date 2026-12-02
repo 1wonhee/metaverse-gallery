@@ -336,6 +336,8 @@ export function mountGallery(canvas                   , data      , options     
   });
   let lastUpdate = -Infinity;
   let lastNearbyCheck = -Infinity;
+  const photoRevealDistance=1.2;
+  const photoHideDistance=1.32;
   let nearbyPicture                                   =null;
   const projection = new T.Vector3();
   const photoCorner = new T.Vector3();
@@ -423,8 +425,12 @@ export function mountGallery(canvas                   , data      , options     
   function projectPhotoCorner(picture                              ) {
     const {width,height}=picture.geometry.parameters;
     photoCorner.set(width*.5,-height*.5,0).applyMatrix4(picture.matrixWorld).project(camera);
-    if (Math.abs(photoCorner.x)>.99 || Math.abs(photoCorner.y)>.98 || Math.abs(photoCorner.z)>1) return null;
-    return {x:(photoCorner.x+1)*50,y:(1-photoCorner.y)*50};
+    if (Math.abs(photoCorner.z)>1) return null;
+    if (Math.abs(photoCorner.x)>.99 || Math.abs(photoCorner.y)>.98) {
+      projection.copy(picture.position).project(camera);
+      if (Math.abs(projection.x)>.99 || Math.abs(projection.y)>.98 || Math.abs(projection.z)>1) return null;
+    }
+    return {x:T.MathUtils.clamp((photoCorner.x+1)*50,1,99),y:T.MathUtils.clamp((1-photoCorner.y)*50,1,99)};
   }
   function updateNearby(now       ,force=false) {
     if (!options.onNearby || !active || modal || background || contextLost) return;
@@ -435,7 +441,7 @@ export function mountGallery(canvas                   , data      , options     
       for (const picture of visibleArtwork) {
         const distance=eye.distanceTo(picture.position);
         const current=picture===nearbyPicture;
-        if (distance>(current?2.2:2) || !projectPhotoCorner(picture)) continue;
+        if (distance>(current?photoHideDistance:photoRevealDistance) || !projectPhotoCorner(picture)) continue;
         projection.copy(picture.position).project(camera);
         candidates.push({picture,score:distance+.7*Math.hypot(projection.x,projection.y)-(current?.16:0)});
       }
@@ -450,7 +456,8 @@ export function mountGallery(canvas                   , data      , options     
         options.onNearby(visible?.userData.art ?? null,visible?.userData.placementId ?? '');
       }
     }
-    options.onPhotoAnchor?.(nearbyPicture && eye.distanceTo(nearbyPicture.position)<=2.2?projectPhotoCorner(nearbyPicture):null);
+    options.onPhotoAnchor?.(nearbyPicture && eye.distanceTo(nearbyPicture.position)<=photoHideDistance?
+      projectPhotoCorner(nearbyPicture):null);
   }
   const textureLimit = touch.matches ? 12 : 24;
   function preparePhoto(texture          ) {
