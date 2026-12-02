@@ -81,7 +81,14 @@ h1,h2,h3,p{margin:0}
 }
 .work-image-view{width:100%;height:100%;min-width:0;min-height:0;overflow:hidden;position:relative}
 .work-image-view img{display:block;width:100%;height:100%;min-width:0;min-height:0;object-fit:contain}
-.work-image-view [role="alert"]{display:grid;place-items:center;min-height:100%;padding:12px;text-align:center}
+.work-image-error{
+  display:grid;align-content:center;justify-items:center;gap:12px;min-height:100%;padding:16px;text-align:center
+}
+.work-image-error button{
+  min-height:44px;padding:6px 14px;color:inherit;background:#ffffff12;border:1px solid var(--work-line);border-radius:6px
+}
+.work-image-error button:hover{background:#ffffff24}
+.work-image-error button:focus-visible,.work-image-view:focus-visible{outline:2px solid #f8f6ef;outline-offset:-3px}
 .work-image-view.is-zoomed{overflow:auto;overscroll-behavior:contain;cursor:grab;touch-action:pan-x pan-y pinch-zoom}
 .work-image-view.is-zoomed:active{cursor:grabbing}
 .work-image-view.is-zoomed img{width:200%;height:200%;max-width:none}
@@ -215,8 +222,14 @@ legend{font-size:11px;padding:0 3px}
   border-radius:99px;font-size:12px;font-weight:600;line-height:1.2;white-space:nowrap
 }
 .nearby-work-button svg{width:14px;height:14px}
+.joystick-hint{
+  position:absolute;z-index:2;left:var(--viewer-left);bottom:calc(var(--viewer-bottom) + 92px);
+  max-width:calc(100% - var(--viewer-left) - var(--viewer-right));padding:8px 12px;color:var(--overlay-text);
+  background:var(--overlay-panel);border:1px solid var(--overlay-line);border-radius:8px;
+  font-size:12px;line-height:1.45;pointer-events:none
+}
 @media (max-width:950px) and (pointer:coarse){
-  .viewer.is-walking .viewport canvas:focus{outline:0}
+  .viewer.is-walking .viewport canvas:focus:not(:focus-visible){outline:0}
   .viewer.is-walking .viewport-tools button{
     border-radius:100px;
     min-height:44px;padding:8px 14px;font-size:12px;font-weight:600;
@@ -248,8 +261,10 @@ legend{font-size:11px;padding:0 3px}
   background:var(--overlay-control);color:var(--overlay-text);border:1px solid var(--overlay-line);
 }
 .viewer.is-walking :is(.viewer-tabs button,.viewer-icon,.viewport-tools button,.nearby-work-button,.viewer-panel button,.viewer-panel a):focus-visible{
-  outline-color:#fff;
+  outline:2px solid #f8f6ef;outline-offset:2px;
 }
+.viewer.is-walking canvas:focus-visible{outline:2px solid #f8f6ef;outline-offset:-4px}
+.viewer.is-walking .viewport canvas.over-artwork:not(:active){cursor:pointer}
 .viewer-tabs{display:flex;flex-wrap:wrap;gap:4px}
 .viewer-tabs button,.viewer-icon{
   min-height:44px;padding:7px 12px;border-radius:100px;
@@ -278,7 +293,7 @@ legend{font-size:11px;padding:0 3px}
 .viewer-panel .exhibition-description{color:var(--muted)}
 .viewer-panel .exhibition-copy{padding:18px}
 .viewer-panel .exhibition-copy h2{font-size:clamp(23px,4vw,32px)}
-#viewer-works{width:min(362px,calc(100vw - var(--viewer-left) - var(--viewer-right)))}
+#viewer-works{width:min(362px,calc(100vw - var(--viewer-left) - var(--viewer-right)));scroll-padding-top:56px}
 .viewer-works-header{
   position:sticky;top:0;z-index:1;background:#272823;border-bottom:1px solid var(--line);
 }
@@ -298,6 +313,7 @@ legend{font-size:11px;padding:0 3px}
 }
 .viewer-work-title{font-size:14px;font-weight:600;overflow-wrap:anywhere}
 .viewer-work-open:hover,.viewer-work-open:focus-visible,.viewer-work-open[data-selected="true"]{background:#ffffff12}
+.viewer.is-walking #viewer-works button:focus-visible{outline-offset:-2px}
 .viewer-work-open[data-selected="true"]{box-shadow:inset 2px 0 #e8e5d7}
 .viewer-panel > p{padding:10px 14px}
 .viewer-navigation-notice{padding:0 12px 10px;font-size:12px;color:#ffe0b7}
@@ -334,6 +350,7 @@ legend{font-size:11px;padding:0 3px}
   .viewer.is-walking .viewer-panel{width:min(310px,46vw);max-height:min(55dvh,calc(100dvh - 133px))}
   .viewer.is-walking #viewer-works{width:min(330px,48vw)}
   .viewer.is-walking .joystick{width:70px;height:70px}
+  .joystick-hint{bottom:calc(var(--viewer-bottom) + 78px)}
   .viewer.is-walking .nearby-work{left:calc(var(--viewer-left) + 82px);right:calc(var(--viewer-right) + 56px);bottom:var(--viewer-bottom)}
 }
 

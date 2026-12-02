@@ -1,9 +1,0 @@
-Mini Simple Character (Free Demo + Animations)
-Creator: João Baltieri (joaobaltieri)
-Creator profile: https://sketchfab.com/joaobaltieri
-Source: https://sketchfab.com/3d-models/mini-simple-character-free-demo-animations-ffcb3490d35148a5951d3b32d1e5a7cb
-License: Creative Commons Attribution 4.0 International (CC BY 4.0)
-License terms: https://creativecommons.org/licenses/by/4.0/
-
-The gallery adjusts the model's scale, placement and facing direction at runtime
-and blends the supplied Idle and Walk animations. The original GLB is unchanged.

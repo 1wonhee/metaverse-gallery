@@ -49,9 +49,28 @@ function warmPhoto(url       ,signal            ) {
 
 function WorkImage({art}          ) {
   const [failed,setFailed] = useState(false);
-  return failed ? h('p',{role:'alert'},'이미지를 불러오지 못했습니다.') :
-    h('img',{src:photoUrl(art.assetId),alt:art.title,width:art.pixelWidth,height:art.pixelHeight,
-      draggable:false,onError:()=>setFailed(true)});
+  const [retry,setRetry]=useState('');
+  const image=useRef                       (null);
+  const retryButton=useRef                        (null);
+  const returnFocus=useRef(false);
+  useLayoutEffect(()=>{
+    if (returnFocus.current) {
+      (failed?retryButton.current:image.current)?.focus({preventScroll:true});
+      returnFocus.current=false;
+    }
+  },[failed,retry]);
+  return failed ? h('div',{className:'work-image-error'},
+    h('p',{role:'alert'},'이미지를 불러오지 못했습니다.'),
+    h('button',{ref:retryButton,type:'button',onClick:(event           )=>{
+      returnFocus.current=document.activeElement===event.currentTarget;
+      setRetry('?retry='+Date.now());
+      setFailed(false);
+    }},'다시 불러오기')) :
+    h('img',{ref:image,tabIndex:-1,src:photoUrl(art.assetId)+retry,alt:art.title,width:art.pixelWidth,height:art.pixelHeight,
+      draggable:false,onError:()=>{
+        returnFocus.current=document.activeElement===image.current;
+        setFailed(true);
+      }});
 }
 
                                                                               
@@ -179,6 +198,13 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,editor=false,on
   const [stick,setStick]=useState({x:0,y:0});
   const [nearby,setNearby]=useState               (null);
   const stickPointer=useRef                                            (null);
+  const joystickTaught=useRef(false);
+  const [joystickHint,setJoystickHint]=useState(false);
+  useEffect(()=>{
+    if (!joystickHint) return;
+    const timeout=setTimeout(()=>setJoystickHint(false),2800);
+    return ()=>clearTimeout(timeout);
+  },[joystickHint]);
   const resetStick=()=>{
     const pointer=stickPointer.current;
     stickPointer.current=null;
@@ -261,10 +287,16 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,editor=false,on
         const control=event.currentTarget                     ;
         control.setPointerCapture(event.pointerId);
         stickPointer.current={control,id:event.pointerId};
+        if (!editor && event.pointerType==='touch' && !joystickTaught.current) {
+          joystickTaught.current=true;
+          setJoystickHint(true);
+        }
         move(event);
       },
       onPointerMove:move,onPointerUp:stop,onPointerCancel:stop,onLostPointerCapture:stop},
       h('span',{style:{transform:`translate(${stick.x*23}px,${stick.y*23}px)`}})),
+    !failed && started && !artOpen && joystickHint && h('p',{className:'joystick-hint',role:'status'},
+      '화면을 좌우로 밀어 둘러보세요.'),
     !failed && started && !artOpen && nearby && h('div',{className:'nearby-work'},
       h('button',{type:'button',className:'nearby-work-button','aria-haspopup':'dialog',
         'aria-label':nearby.art.title+' 자세히 보기',onClick:()=>onArt(nearby.art,nearby.placementId)},

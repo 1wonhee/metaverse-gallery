@@ -473,6 +473,32 @@ export function mountGallery(canvas                   , data      , options     
 
   const mouseLike = (event              ) => event.pointerType === 'mouse' || event.pointerType === 'pen';
   let drag                                                     = null;
+  let hoverPoint                         =null;
+  let lastHoverCheck=-Infinity;
+  const cursorRay=new T.Vector2();
+  const clearHover=()=>{
+    if (options.editor) return;
+    hoverPoint=null;
+    canvas.classList.remove('over-artwork');
+  };
+  const cast=(x       ,y       )=>{
+    ray.setFromCamera(cursorRay.set(x,y),camera);
+    return ray.intersectObjects(world.children,false).find(contact=>contact.object instanceof T.Mesh);
+  };
+  const pointAt=(event             )=>{
+    const bounds=canvas.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return null;
+    return {
+      x:(event.clientX-bounds.left)/bounds.width*2-1,y:1-(event.clientY-bounds.top)/bounds.height*2,
+      width:bounds.width,height:bounds.height
+    };
+  };
+  function updateHover(now       ) {
+    if (!hoverPoint || now-lastHoverCheck<90) return;
+    lastHoverCheck=now;
+    const hit=cast(hoverPoint.x,hoverPoint.y);
+    canvas.classList.toggle('over-artwork',!!hit?.object.userData.art && hit.distance<=12);
+  }
   const look = (dx       ,dy       ) => {
     if (dx || (options.editor && dy)) leaveArrival();
     yaw += dx*0.0027;
@@ -481,6 +507,7 @@ export function mountGallery(canvas                   , data      , options     
   };
   const pointerDown = (event              ) => {
     if (!active || modal || background || event.button !== 0) return;
+    clearHover();
     drag = {id:event.pointerId,x:event.clientX,y:event.clientY,distance:0};
     if (document.pointerLockElement !== canvas) canvas.setPointerCapture(event.pointerId);
   };
@@ -490,7 +517,11 @@ export function mountGallery(canvas                   , data      , options     
       look(event.movementX,event.movementY);
       return;
     }
-    if (drag?.id !== event.pointerId) return;
+    if (!drag) {
+      if (!options.editor && event.pointerType==='mouse') hoverPoint=pointAt(event);
+      return;
+    }
+    if (drag.id!==event.pointerId) return;
     const dx=event.clientX-drag.x, dy=event.clientY-drag.y;
     drag.distance += Math.hypot(dx,dy);
     drag.x=event.clientX;
@@ -498,10 +529,6 @@ export function mountGallery(canvas                   , data      , options     
     look(dx,dy);
   };
   const pick = (x       ,y       ,tolerance                     ) => {
-    const cast=(a       ,b       )=>{
-      ray.setFromCamera(new T.Vector2(a,b),camera);
-      return ray.intersectObjects(world.children,false).find(contact=>contact.object instanceof T.Mesh);
-    };
     let hit=cast(x,y);
     const wall=hit?.object.userData.surfaceId;
     if (tolerance && wall && hit && !hit.object.userData.art && hit.distance<7) {
@@ -523,14 +550,20 @@ export function mountGallery(canvas                   , data      , options     
     if (!active || modal || drag?.id !== event.pointerId) return;
     const same = drag.distance < 6;
     drag = null;
-    if (!same) return;
-    const bounds = canvas.getBoundingClientRect();
-    if (document.pointerLockElement === canvas) pick(0,0);
-    else if (bounds.width && bounds.height) pick(
-      (event.clientX-bounds.left)/bounds.width*2-1,-(event.clientY-bounds.top)/bounds.height*2+1,
-      !options.editor && event.pointerType==='touch'?{x:16/bounds.width,y:16/bounds.height}:undefined);
+    if (document.pointerLockElement===canvas) {
+      if (same) pick(0,0);
+      return;
+    }
+    const point=pointAt(event);
+    if (!point) return;
+    if (!options.editor && event.pointerType==='mouse') hoverPoint=point;
+    if (same) pick(point.x,point.y,
+      !options.editor && event.pointerType==='touch'?{x:16/point.width,y:16/point.height}:undefined);
   };
-  const locked = () => options.onLock(document.pointerLockElement === canvas);
+  const locked = () => {
+    clearHover();
+    options.onLock(document.pointerLockElement===canvas);
+  };
   const down = (e              ) => {
     if (!active || modal || background || e.metaKey || e.ctrlKey ||
       !['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code) ||
@@ -545,6 +578,7 @@ export function mountGallery(canvas                   , data      , options     
     blur();
     if (drag && canvas.hasPointerCapture(drag.id)) canvas.releasePointerCapture(drag.id);
     cancel();
+    clearHover();
     options.onInputReset?.();
   };
   let portrait                  ;
@@ -577,6 +611,7 @@ export function mountGallery(canvas                   , data      , options     
   canvas.addEventListener('pointermove',pointerMove);
   canvas.addEventListener('pointerup',pointerUp);
   canvas.addEventListener('pointercancel',cancel);
+  canvas.addEventListener('pointerleave',clearHover);
   document.addEventListener('pointerlockchange',locked);
   window.addEventListener('keydown',down);
   window.addEventListener('keyup',up);
@@ -606,6 +641,7 @@ export function mountGallery(canvas                   , data      , options     
     updateResources(now);
     renderer.render(world,camera);
     updateNearby(now);
+    if (active && !modal) updateHover(now);
   }
   function syncAnimation() {
     previous=undefined;
@@ -706,6 +742,8 @@ export function mountGallery(canvas                   , data      , options     
       canvas.removeEventListener('pointermove',pointerMove);
       canvas.removeEventListener('pointerup',pointerUp);
       canvas.removeEventListener('pointercancel',cancel);
+      canvas.removeEventListener('pointerleave',clearHover);
+      clearHover();
       if (document.pointerLockElement===canvas) document.exitPointerLock();
       for (const slot of textures.values()) slot.map?.dispose();
       for (const tex of ownedTextures) tex.dispose();
