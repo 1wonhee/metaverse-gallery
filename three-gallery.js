@@ -60,9 +60,16 @@ export function mountGallery(canvas                   , data      , options     
   let fallback                                          =null;
   let model                                                  =null;
   let thirdPerson=false, followDistance=1;
+  let arrivalFocus               =null;
+  const followLength=2.8;
   const obstacles                                    =[];
   const clearCamera=cameraSweep(obstacles);
   const eye=new T.Vector3(), followOffset=new T.Vector3(), focus=new T.Vector3();
+  function cameraOffset(angle       ,framed        ) {
+    const shoulder=framed ? (camera.aspect<.8?.82:.9) : (camera.aspect<.8?.4:.55);
+    const sine=Math.sin(angle), cosine=Math.cos(angle);
+    return followOffset.set(shoulder*cosine-followLength*sine,framed?.14:-.34,shoulder*sine+followLength*cosine);
+  }
   const putCamera = (dt=0) => {
     eye.set(position.x,EYE_HEIGHT,position.z);
     if (!thirdPerson || !avatar) {
@@ -72,8 +79,7 @@ export function mountGallery(canvas                   , data      , options     
       return;
     }
     const sine=Math.sin(yaw), cosine=Math.cos(yaw);
-    const shoulder=camera.aspect<.8?.4:.55;
-    followOffset.set(shoulder*cosine-2.8*sine,-.34,shoulder*sine+2.8*cosine);
+    cameraOffset(yaw,!!arrivalFocus);
     const available=clearCamera(eye,followOffset);
     followDistance=Math.min(available,T.MathUtils.damp(followDistance,1,9,dt));
     camera.position.copy(eye).addScaledVector(followOffset,followDistance);
@@ -89,7 +95,7 @@ export function mountGallery(canvas                   , data      , options     
       const framing=1-T.MathUtils.smoothstep(Math.abs(pitch),.1,.65);
       focus.y=T.MathUtils.lerp(focus.y,Math.min(focus.y,framedY),framing);
     }
-    camera.lookAt(focus);
+    camera.lookAt(arrivalFocus??focus);
     avatar.position.set(position.x,0,position.z);
     avatar.rotation.y=-yaw;
     avatar.visible=followDistance>.34;
@@ -281,28 +287,36 @@ export function mountGallery(canvas                   , data      , options     
   const projection = new T.Vector3();
   const direction = new T.Vector3();
   const sightOrigin = new T.Vector3();
-  function restorePose(next                ,angle       ,tilt=0) {
+  function restorePose(next                ,angle       ,tilt=0,target               =null) {
     blur();
     drag=null;
     position=next;
     yaw=angle;
     pitch=tilt;
+    arrivalFocus=target;
     followDistance=1;
     putCamera();
     lastUpdate=-Infinity;
     lastNearbyCheck=-Infinity;
     nearbyPlacement=null;
     options.onNearby?.(null,'');
+    if (modal && !options.editor) {
+      const now=performance.now();
+      updateResources(now);
+      renderer.render(world,camera);
+    }
   }
-  function jumpToArtwork(artId       , placementId        ) {
+  function jumpToArtwork(artId       , placementId        ,framedArrival=true) {
     world.updateMatrixWorld(true);
     for (const {p,surface} of lightCandidates) {
       if (p.artId!==artId || (placementId && p.id!==placementId)) continue;
       const picture = visibleArtwork.find(item=>item.userData.placementId===p.id) ;
       const halfAngle = Math.tan(T.MathUtils.degToRad(camera.fov/2));
       const artworkHeight = (picture.geometry                   ).parameters.height;
-      const fitDistance = Math.max(p.width/camera.aspect,artworkHeight)*.65/halfAngle;
-      const preferred = Math.min(5.5,Math.max(1.45,fitDistance));
+      const framed=framedArrival && !options.editor;
+      const fitDistance=framed ? Math.max(p.width/(camera.aspect*1.3),artworkHeight/.92)/halfAngle :
+        Math.max(p.width/camera.aspect,artworkHeight)*.65/halfAngle;
+      const preferred=T.MathUtils.clamp(fitDistance-(framed && thirdPerson?followLength:0),framed?1:1.45,5.5);
       for (const distance of [preferred,preferred*.8,1.2,.85,.55,.32]) {
         for (const offset of [0,.42,-.42,.84,-.84]) {
           const next = onSurface(surface,p.offset+offset,p.side*(surface.thickness/2+distance));
@@ -313,7 +327,15 @@ export function mountGallery(canvas                   , data      , options     
           ray.set(sightOrigin,direction);
           const hit = ray.intersectObjects(world.children,false).find(contact=>contact.object instanceof T.Mesh);
           if (hit?.object!==picture) continue;
-          restorePose(next,Math.atan2(direction.x,-direction.z),Math.asin(direction.y));
+          const angle=Math.atan2(direction.x,-direction.z), tilt=Math.asin(direction.y);
+          if (framed && thirdPerson) {
+            const offset=cameraOffset(angle,true);
+            sightOrigin.addScaledVector(offset,clearCamera(sightOrigin,offset));
+            direction.subVectors(picture.position,sightOrigin).normalize();
+            ray.set(sightOrigin,direction);
+            if (ray.intersectObjects(world.children,false).find(contact=>contact.object instanceof T.Mesh)?.object!==picture) continue;
+          }
+          restorePose(next,angle,tilt,framed?picture.position:null);
           return true;
         }
       }
@@ -415,6 +437,7 @@ export function mountGallery(canvas                   , data      , options     
   const mouseLike = (event              ) => event.pointerType === 'mouse' || event.pointerType === 'pen';
   let drag                                                     = null;
   const look = (dx       ,dy       ) => {
+    if (dx || (options.editor && dy)) arrivalFocus=null;
     yaw += dx*0.0027;
     if (options.editor) pitch = Math.min(1.35,Math.max(-1.35,pitch-dy*0.0027));
     putCamera();
@@ -479,7 +502,7 @@ export function mountGallery(canvas                   , data      , options     
     if (openingPlacement) {
       const first=data.placements.find(placement=>placement.id===openingPlacement);
       openingPlacement=undefined;
-      if (first && jumpToArtwork(first.artId,first.id)) openingPose={position,yaw,pitch};
+      if (first && jumpToArtwork(first.artId,first.id,false)) openingPose={position,yaw,pitch};
     }
     if (modal && !options.editor) {
       putCamera();
@@ -506,7 +529,9 @@ export function mountGallery(canvas                   , data      , options     
       const previousPosition=position;
       const lateral = Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+joystick.x;
       const forward = Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'))-joystick.y;
-      yaw += (Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft')))*dt*1.9;
+      const turn=Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft'));
+      if (lateral || forward || turn) arrivalFocus=null;
+      yaw += turn*dt*1.9;
       const speed=dt*2.35/Math.max(1,Math.hypot(lateral,forward));
       if (lateral || forward) position=walk(position,{
         x:(Math.cos(yaw)*lateral+Math.sin(yaw)*forward)*speed,

@@ -235,6 +235,8 @@ legend{font-size:11px;padding:0 3px}
   z-index:3;display:flex;align-items:flex-start;justify-content:space-between;gap:4px;pointer-events:none;
 }
 .viewer-overlay button{pointer-events:auto}
+.viewer-jump-fade{position:absolute;inset:0;z-index:4;opacity:0;background:#171714;pointer-events:none}
+.viewer-jump-fade.is-active{pointer-events:auto}
 .viewer.is-walking :is(.viewer-tabs button,.viewer-icon,.viewport-tools button,.nearby-work-button){
   background:var(--overlay-control);color:var(--overlay-text);border:1px solid var(--overlay-line);
 }

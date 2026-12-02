@@ -232,6 +232,9 @@ export function Viewer({scene,kind,onBack,showStudio=true}
   const embedded=window.parent!==window;
   const mac=navigator.platform.startsWith('Mac') && !appleMobile;
   const [navigationNotice,setNavigationNotice]=useState('');
+  const [moving,setMoving]=useState(false);
+  const movingRef=useRef(false);
+  const fadeLayer=useRef                     (null);
   const entranceButton=useRef                        (null);
   const worksButton=useRef                        (null);
   const viewer=useRef                     (null);
@@ -302,11 +305,42 @@ export function Viewer({scene,kind,onBack,showStudio=true}
     setFullscreenNotice(false);
     setSidePanel(current=>current===panel?null:panel);
   };
-  const navigate=(move                               ,failure       )=>{
-    if (navigation.current && move(navigation.current)) {
-      setSidePanel(null);
-      worksButton.current?.focus({preventScroll:true});
-    } else setNavigationNotice(failure);
+  const navigate=async (move                               ,failure       )=>{
+    if (movingRef.current) return;
+    const camera=navigation.current;
+    if (!camera) {
+      setNavigationNotice(failure);
+      return;
+    }
+    const arrive=()=>{
+      if (navigation.current!==camera) return;
+      if (move(camera)) {
+        setSidePanel(null);
+        worksButton.current?.focus({preventScroll:true});
+      } else setNavigationNotice(failure);
+    };
+    const layer=fadeLayer.current;
+    if (!layer?.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      arrive();
+      return;
+    }
+    movingRef.current=true;
+    setMoving(true);
+    let fade                    ;
+    try {
+      fade=layer.animate([{opacity:0},{opacity:1}],{duration:100,easing:'ease-in',fill:'forwards'});
+      await fade.finished;
+      if (!layer.isConnected || navigation.current!==camera) return;
+      arrive();
+      const reveal=layer.animate([{opacity:1},{opacity:0}],{duration:150,easing:'ease-out'});
+      fade.cancel();
+      fade=reveal;
+      await reveal.finished;
+    } finally {
+      fade?.cancel();
+      movingRef.current=false;
+      setMoving(false);
+    }
   };
   const artworkById=new Map(scene.artworks.map(art=>[art.id,art]));
   const roomPlacements=rooms.flatMap(room=>room.placements);
@@ -421,9 +455,10 @@ export function Viewer({scene,kind,onBack,showStudio=true}
   );
   return h('div',{ref:viewer,className:'viewer is-walking'},
     h('main',{'aria-label':scene.title+' 3D 관람'},
-      h(Viewport,{scene,started,setStarted:start,artOpen:!!detail||!!sidePanel||fullscreenNotice,openingPlacement:firstPlacement?.id,
+      h(Viewport,{scene,started,setStarted:start,artOpen:!!detail||!!sidePanel||fullscreenNotice||moving,openingPlacement:firstPlacement?.id,
         onArt:openWork,onFailure:setNoWebGL,navigation,overlay:controls})
     ),
+    h('div',{ref:fadeLayer,className:`viewer-jump-fade${moving?' is-active':''}`,'aria-hidden':true}),
     detail && h(WorkDialog,{art:detail.art,index:detailIndex,total:workOrder.length,onStep:stepWork,onClose:()=>setDetail(null)})
   );
 }
