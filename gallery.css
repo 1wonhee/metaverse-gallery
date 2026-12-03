@@ -233,17 +233,16 @@ legend{font-size:11px;padding:0 3px}
 
 .viewer.is-walking .nearby-work{
   position:absolute;z-index:1;visibility:hidden;pointer-events:none;
-  left:clamp(calc(var(--viewer-left) + 68px),var(--photo-x,0%),calc(100% - var(--viewer-right)));
+  left:clamp(calc(var(--viewer-left) + 108px),var(--photo-x,0%),calc(100% - var(--viewer-right)));
   top:var(--photo-y,0%);
-  transform:translate(-100%,-50%)
+  transform:translateX(-100%)
 }
 .viewer.is-walking :is(.viewport-tools,.joystick){z-index:2}
 .nearby-work-button{
-  pointer-events:auto;display:inline-flex;align-items:center;justify-content:flex-end;min-height:44px;
-  min-width:68px;padding:0;background:transparent;border:0;color:#282824;cursor:pointer;
-  font-size:12px;font-weight:600;line-height:1;white-space:nowrap;text-shadow:0 0 4px #fff9
+  pointer-events:auto;display:inline-flex;align-items:center;gap:3px;min-height:44px;padding:5px 12px;
+  border-radius:99px;font-size:12px;font-weight:600;line-height:1.2;white-space:nowrap
 }
-.nearby-work-button span{opacity:var(--photo-opacity,.96)}
+.nearby-work-button svg{width:14px;height:14px}
 .joystick-hint{
   position:absolute;z-index:2;left:var(--viewer-left);bottom:calc(var(--viewer-bottom) + 92px);
   max-width:calc(100% - var(--viewer-left) - var(--viewer-right));padding:8px 12px;color:var(--overlay-text);
@@ -275,7 +274,7 @@ legend{font-size:11px;padding:0 3px}
 .viewer-overlay button{pointer-events:auto}
 .viewer-jump-fade{position:absolute;inset:0;z-index:4;opacity:0;background:#171714;pointer-events:none}
 .viewer-jump-fade.is-active{pointer-events:auto}
-.viewer.is-walking :is(.viewer-tabs button,.viewer-icon,.viewport-tools button){
+.viewer.is-walking :is(.viewer-tabs button,.viewer-icon,.viewport-tools button,.nearby-work-button){
   background:var(--overlay-control);color:var(--overlay-text);border:1px solid var(--overlay-line);
 }
 .viewer.is-walking :is(.viewer-tabs button,.viewer-icon,.viewport-tools button,.nearby-work-button,.viewer-panel button,.viewer-panel a):focus-visible{

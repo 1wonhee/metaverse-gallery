@@ -269,7 +269,6 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,onPhoto,editor=
           if (!anchor) return;
           target.style.setProperty('--photo-x',anchor.x+'%');
           target.style.setProperty('--photo-y',anchor.y+'%');
-          target.style.setProperty('--photo-opacity',anchor.opacity.toFixed(3));
         },
         onLock:setLocked,onContextLoss:setContextLost,onTextureError:()=>setTextureError(true),onInputReset:resetStick});
       gallery.current.enable(started);
@@ -360,7 +359,7 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,onPhoto,editor=
     !editor && h('div',{className:'nearby-work',ref:photoAnchor},
       !failed && started && !artOpen && nearby && h('button',{type:'button',className:'nearby-work-button','aria-haspopup':'dialog',
         'aria-label':nearby.art.title+' 크게 보기',onClick:()=>gallery.current?.openNearbyPhoto(nearby.placementId)},
-        h('span',null,'크게 보기'))),
+        '크게 보기',h(ViewerIcon,{name:'expand'}))),
     (contextLost || textureError) && h('span',{role:'status',className:'texture-note'},
       contextLost?'3D 화면을 복구하는 중입니다.':'일부 작품 이미지를 불러오지 못했습니다.'),
     overlay

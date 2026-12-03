@@ -21,7 +21,7 @@ export function photoUrl(assetId        , variant = 'display') {
                                             
                                               
                                                     
-                                                                        
+                                                         
                                 
                                       
                           
@@ -239,7 +239,8 @@ export function mountGallery(canvas                   , data      , options     
   const loader = new T.TextureLoader();
   const ray = new T.Raycaster();
   const visibleArtwork                                               = [];
-  const captionHints=new Map                                        ();
+  const captionHints                                  =[];
+  const captionGap=options.editor ? .045 : .103/2;
   const captionOutline=options.editor?null:new T.LineBasicMaterial({color:0x4d594e,transparent:true,opacity:.66,
     depthWrite:false,toneMapped:false});
   const touch = matchMedia('(pointer:coarse)');
@@ -259,11 +260,12 @@ export function mountGallery(canvas                   , data      , options     
     const printDepth=options.editor?.035:p.frame ? .008+frameDepth-.004 : .012;
     const pt = onSurface(surface,p.offset,p.side*(depth+printDepth));
     const height = p.width*art.pixelHeight/art.pixelWidth;
+    const frameMargin=p.frame && !options.editor ? frameEdge+Math.min(.002,p.width*.08,height*.08) : 0;
     const picture = new T.Mesh(new T.PlaneGeometry(p.width,height),new T.MeshBasicMaterial({color:0xffffff, toneMapped:false}));
     picture.position.set(pt.x,p.height,pt.z);
     picture.rotation.y = rotation;
     const workTarget={art,placementId:p.id,surfaceId:surface.id};
-    picture.userData=workTarget;
+    picture.userData={...workTarget,frameMargin};
     picture.material.color.set(far.color);
     world.add(picture);
     visibleArtwork.push(picture);
@@ -314,14 +316,13 @@ export function mountGallery(canvas                   , data      , options     
       texture.colorSpace = T.SRGBColorSpace;
       texture.anisotropy = Math.min(12,renderer.capabilities.getMaxAnisotropy());
       ownedTextures.add(texture);
-      const pictureBottom = p.height-height/2;
-      const captionGap = options.editor ? .045 : .103+(p.frame ? frameEdge : 0);
+      const pictureBottom = p.height-height/2-frameMargin;
       const captionScale = options.editor ? 1 : .41;
       const available = Math.max(.01,pictureBottom-captionGap-.01);
       const tagWidth = Math.min(.91*captionScale,p.width*captionScale,available*sheet.width/sheet.height);
       const tagHeight=tagWidth*sheet.height/sheet.width;
       const tag = new T.Mesh(new T.PlaneGeometry(tagWidth,tagHeight),new T.MeshBasicMaterial({map:texture,toneMapped:false}));
-      const labelOffset=options.editor?p.offset:p.offset-p.side*(p.width-tagWidth)/2;
+      const labelOffset=options.editor?p.offset:p.offset-p.side*((p.width-tagWidth)/2+frameMargin);
       const labelPoint = onSurface(surface,labelOffset,p.side*(depth+0.014));
       tag.position.set(labelPoint.x,Math.max(tagHeight/2+.01,pictureBottom-captionGap-tagHeight/2),labelPoint.z);
       tag.rotation.y = rotation;
@@ -336,7 +337,7 @@ export function mountGallery(canvas                   , data      , options     
         const outline=new T.LineLoop(geometry,captionOutline);
         outline.visible=false;
         tag.add(outline);
-        captionHints.set(p.id,{tag,outline});
+        captionHints.push({tag,outline});
       }
     }
     lightCandidates.push({p,surface,pt});
@@ -439,23 +440,22 @@ export function mountGallery(canvas                   , data      , options     
   }
   function projectPhotoCorner(picture                              ) {
     const {width,height}=picture.geometry.parameters;
-    photoCorner.set(width*.5,-height*.5,0).applyMatrix4(picture.matrixWorld).project(camera);
-    photoLowerLeft.set(-width*.5,-height*.5,0).applyMatrix4(picture.matrixWorld).project(camera);
+    const margin=picture.userData.frameMargin          ;
+    const right=width/2+margin, lower=-height/2-margin;
+    const front=margin ? .006 : 0;
+    photoCorner.set(right,lower,front).applyMatrix4(picture.matrixWorld).project(camera);
+    photoLowerLeft.set(-right,lower,front).applyMatrix4(picture.matrixWorld).project(camera);
     if (Math.abs(photoCorner.z)>1 || Math.abs(photoLowerLeft.z)>1) return null;
     if (Math.abs(photoCorner.x)>.99 || Math.abs(photoCorner.y)>.98) {
       projection.copy(picture.position).project(camera);
       if (Math.abs(projection.x)>.99 || Math.abs(projection.y)>.98 || Math.abs(projection.z)>1) return null;
     }
     const bottom=(1-Math.min(photoCorner.y,photoLowerLeft.y))*50;
-    const caption=captionHints.get(picture.userData.placementId)?.tag;
-    if (caption) projection.copy(caption.position).project(camera);
-    const captionCenter=caption ? (1-projection.y)*50 : bottom;
-    // Line up with the caption while keeping the touch area below the print.
-    const y=Math.max(captionCenter,bottom+2400/canvas.clientHeight);
-    if ((1-y/100)*canvas.clientHeight<26) return null;
+    projection.set(right,lower-captionGap,front).applyMatrix4(picture.matrixWorld).project(camera);
+    const y=Math.max((1-projection.y)*50,bottom);
+    if ((1-y/100)*canvas.clientHeight<44) return null;
     return {x:T.MathUtils.clamp((photoCorner.x+1)*50,1,99),y};
   }
-  const cuePulse=(now       )=>reducedMotion.matches ? 1 : .5+.5*Math.cos(now*Math.PI*2/3800);
   function updateNearby(now       ,force=false) {
     if (!options.onNearby || !active || modal || background || contextLost) return;
     camera.updateMatrixWorld();
@@ -482,7 +482,7 @@ export function mountGallery(canvas                   , data      , options     
     }
     const anchor=nearbyPicture && eye.distanceTo(nearbyPicture.position)<=photoHideDistance ?
       projectPhotoCorner(nearbyPicture) : null;
-    options.onPhotoAnchor?.(anchor && {...anchor,opacity:.8+.16*cuePulse(now)});
+    options.onPhotoAnchor?.(anchor);
   }
   const textureLimit = touch.matches ? 12 : 24;
   function preparePhoto(texture          ) {
@@ -592,7 +592,7 @@ export function mountGallery(canvas                   , data      , options     
     const hit=hoverPoint && cast(hoverPoint.x,hoverPoint.y);
     const hovered=hit && hit.object.userData.caption && hit.distance<=12 ? hit.object : null;
     canvas.classList.toggle('over-artwork',!!hovered);
-    for (const {tag,outline} of captionHints.values()) {
+    for (const {tag,outline} of captionHints) {
       outline.visible=tag===hovered || eye.distanceToSquared(tag.position)<1.75**2;
     }
   }
@@ -754,7 +754,6 @@ export function mountGallery(canvas                   , data      , options     
     if (!active && now-fpsStamp < 110) return;
     fpsStamp=now;
     updateResources(now);
-    if (captionOutline) captionOutline.opacity=.46+.2*cuePulse(now);
     renderer.render(world,camera);
     updateNearby(now);
     if (active && !modal) updateCaptionHints(now);
