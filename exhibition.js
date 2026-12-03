@@ -23,7 +23,7 @@ try {
     setPublishedPhotoOrigin(studio);
     return published;
   },()=>readPublished(snapshot));
-  root.render(h(Viewer,{scene,kind:'public',showStudio:false}));
+  root.render(h(Viewer,{scene,kind:'public',showStudio:false,audioOrigin:studio}));
 } catch {
   root.render(h('main',{className:'no-exhibition',role:'alert'},
     h('h1',null,'전시를 불러오지 못했습니다.'),

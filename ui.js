@@ -1,5 +1,5 @@
 import {createElement as h, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-                                                             
+                                                                              
 import {collides,length,onSurface} from './scene.js';
 import {mountGallery,photoUrl} from './three-gallery.js';
 import {visitorRooms} from './visitor-rooms.js';
@@ -452,6 +452,8 @@ const viewerIcon={
   zoomIn:'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 5 5M7 10h6m-3-3v6',
   zoomOut:'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 5 5M7 10h6',
   go:'M4 12h15m-6-6 6 6-6 6',
+  speaker:'M3 9h4l5-4v14l-5-4H3z M16 9c2 2 2 4 0 6m2-9c4 3 4 9 0 12',
+  speakerOff:'M3 9h4l5-4v14l-5-4H3z M16 10l5 5m0-5-5 5',
 };
 
 function ViewerIcon({name}                               ) {
@@ -460,10 +462,89 @@ function ViewerIcon({name}                               ) {
     h('path',{d:viewerIcon[name]}));
 }
 
-                                 
+function SoundtrackControls({tracks,origin,open,toggle}  
+                                                                    
+ ) {
+  const media=useRef                       (null);
+  const graph=useRef                                           (null);
+  const index=useRef(0);
+  const [trackIndex,setTrackIndex]=useState(0);
+  const [volume,setVolume]=useState(25);
+  const [playing,setPlaying]=useState(false);
+  const [notice,setNotice]=useState('');
+  useEffect(()=>{
+    const audio=media.current;
+    return ()=>{
+      if (audio) {
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+      }
+      void graph.current?.context.close().catch(()=>{});
+    };
+  },[]);
+  const playTrack=(next       )=>{
+    const audio=media.current;
+    if (!audio) return;
+    const track=tracks[next];
+    index.current=next;
+    setTrackIndex(next);
+    setNotice('');
+    if (!graph.current && typeof AudioContext==='function') {
+      try {
+        const context=new AudioContext();
+        const gain=context.createGain();
+        gain.gain.value=volume/100;
+        context.createMediaElementSource(audio).connect(gain).connect(context.destination);
+        graph.current={context,gain};
+      } catch {
+        // Keep the native media controls available if the audio graph cannot start.
+      }
+    }
+    audio.volume=graph.current?1:volume/100;
+    const url=new URL('/api/audio/'+encodeURIComponent(track.id),origin??location.origin).href;
+    if (audio.src!==url) audio.src=url;
+    else if (audio.error) audio.load();
+    const context=graph.current?.context;
+    const audible=context&&context.state!=='running'?context.resume():Promise.resolve();
+    void Promise.all([audible,audio.play()]).catch(error=>{
+      if (error?.name!=='AbortError') setNotice('BGM을 재생하지 못했습니다. 재생을 다시 눌러 주세요.');
+    });
+  };
+  return h('div',{className:'viewer-soundtrack'},
+    h('button',{type:'button',className:'viewer-icon','aria-label':'배경음악 설정','aria-expanded':open,
+      'aria-controls':'viewer-soundtrack-panel',title:'배경음악 설정',onClick:toggle},
+      h(ViewerIcon,{name:playing&&volume?'speaker':'speakerOff'})),
+    h('audio',{ref:media,preload:'none',crossOrigin:'anonymous',loop:tracks.length===1,
+      onPlaying:()=>setPlaying(true),onPause:()=>setPlaying(false),
+      onEnded:()=>playTrack((index.current+1)%tracks.length),
+      onError:()=>{setPlaying(false);setNotice('BGM 파일을 재생하지 못했습니다.');}}),
+    h('aside',{id:'viewer-soundtrack-panel',className:'viewer-panel viewer-soundtrack-panel',hidden:!open,
+      'aria-labelledby':'viewer-soundtrack-title'},
+      h('h2',{id:'viewer-soundtrack-title'},'배경음악'),
+      h('p',{className:'viewer-soundtrack-track'},tracks[trackIndex]?.title),
+      h('label',{className:'viewer-volume'},'볼륨',
+        h('input',{type:'range',min:0,max:100,step:1,value:volume,'aria-label':'BGM 볼륨',onChange:(event      )=>{
+          const value=(event.target                    ).valueAsNumber;
+          setVolume(value);
+          const player=graph.current;
+          if (player) player.gain.gain.setTargetAtTime(value/100,player.context.currentTime,.035);
+          else if (media.current) media.current.volume=value/100;
+        }}),h('output',null,volume+'%')),
+      h('div',{className:'viewer-soundtrack-actions'},
+        h('button',{type:'button',className:'quiet',onClick:()=>{
+          if (media.current&&!media.current.paused) media.current.pause();
+          else playTrack(index.current);
+        }},playing?'일시정지':'재생'),
+        tracks.length>1&&h('button',{type:'button',className:'quiet',
+          onClick:()=>playTrack((index.current+1)%tracks.length)},'다음 곡')),
+      notice&&h('p',{className:'viewer-navigation-notice',role:'status'},notice)));
+}
 
-export function Viewer({scene,kind,onBack,showStudio=true}  
-                                                                                  
+                                         
+
+export function Viewer({scene,kind,onBack,showStudio=true,audioOrigin}  
+                                                                                                   
  ) {
   const [started,setStarted]=useState(false);
   const [preparing,setPreparing]=useState(false);
@@ -495,13 +576,13 @@ export function Viewer({scene,kind,onBack,showStudio=true}
   const exhibitionTitle='사라지는 것들';
   const isNamedExhibition=[exhibitionTitle,`《${exhibitionTitle}》`].includes(scene.title.trim());
   const tourEnd=useMemo(()=>{
-    if (showStudio || !isNamedExhibition) return;
+    if (!isNamedExhibition) return;
     const last=scene.placements.at(-1);
     const wall=last && scene.surfaces.find(surface=>surface.id===last.surfaceId);
     if (!last || !wall || length(wall)-last.offset<3.5) return;
     const point=onSurface(wall,last.offset+2.75,last.side*(wall.thickness/2+1.35));
     return collides(point,scene.surfaces)?undefined:point;
-  },[scene,showStudio,isNamedExhibition]);
+  },[scene,isNamedExhibition]);
   const firstPlacement=isNamedExhibition || !showStudio?scene.placements[0]:undefined;
   const firstArtwork=scene.artworks.find(art=>art.id===firstPlacement?.artId);
   const openingAsset=firstArtwork?.assetId;
@@ -717,6 +798,8 @@ export function Viewer({scene,kind,onBack,showStudio=true}
     ),
     h('div',{className:'viewer-top-actions'},
       h('div',{className:'viewer-icon-buttons'},
+        !!scene.soundtrack?.length&&h(SoundtrackControls,{tracks:scene.soundtrack,origin:audioOrigin,
+          open:sidePanel==='audio',toggle:()=>togglePanel('audio')}),
         h('button',{type:'button',className:'viewer-icon','aria-label':'조작 안내','aria-expanded':sidePanel==='help','aria-controls':'viewer-help',
           title:'조작 안내',onClick:()=>togglePanel('help')},h(ViewerIcon,{name:'help'})),
         !standalone && h('button',{type:'button',className:'viewer-icon viewer-fullscreen','aria-label':fullscreenLabel,title:fullscreenLabel,

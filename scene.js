@@ -35,6 +35,9 @@ export const wallTextDefaults = {titleSize:100,bodySize:100,x:50,y:56,align:'lef
                  
                    
   
+                                                       
+export const MAX_SOUNDTRACK_TRACKS = 20;
+export const MAX_SOUNDTRACK_BYTES = 20_000_000;
                      
                    
              
@@ -43,6 +46,7 @@ export const wallTextDefaults = {titleSize:100,bodySize:100,x:50,y:56,align:'lef
                       
                   
                           
+                                 
                
                  
                   
@@ -198,6 +202,11 @@ export function validate(value         , forPublish = false)                {
     const scene = value         ;
     if (scene.schemaVersion !== 1 || scene.id !== LOCAL_ID || !str(scene.title, 120) ||
       !scene.title.trim() || !str(scene.description, 1500)) return '전시 제목과 설명을 확인하세요.';
+    const tracks=scene.soundtrack;
+    if (tracks!==undefined && (!Array.isArray(tracks)||tracks.length>MAX_SOUNDTRACK_TRACKS||
+      tracks.some(track=>!track||!validId(track.id)||!str(track.title,160)||!track.title.trim())||!unique(tracks))) {
+      return 'BGM 목록을 확인하세요.';
+    }
     if (!validPoint(scene.spawn) || !finite(scene.spawn.yaw, -360, 360)) return '입장 위치를 확인하세요.';
     const { wall, floor, ceiling, ambient, spot, spotAngle } = scene.appearance;
     if (![wall, floor, ceiling].every(color) || !finite(ambient, 0.1, 3) ||
