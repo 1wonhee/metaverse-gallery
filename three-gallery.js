@@ -61,6 +61,7 @@ export function mountGallery(canvas                   , data      , options     
   let background=!options.editor && !!document.hidden;
   let yaw = data.spawn.yaw * Math.PI / 180;
   let avatarFacing=yaw;
+  let avatarHeading=yaw;
   let pitch = 0;
   let position = {x:data.spawn.x,z:data.spawn.z};
   let openingPose={position,yaw,pitch,target:null                  };
@@ -107,7 +108,7 @@ export function mountGallery(canvas                   , data      , options     
       leavingArrival=false;
     }
   }
-  const putCamera = (dt=0) => {
+  const putCamera = (dt=0, snap=false) => {
     if (leavingArrival) {
       arrivalWeight=Math.max(0,arrivalWeight-dt/.26);
       if (!arrivalWeight) {
@@ -125,22 +126,23 @@ export function mountGallery(canvas                   , data      , options     
     const sine=Math.sin(yaw), cosine=Math.cos(yaw);
     const framingWeight=T.MathUtils.smoothstep(arrivalWeight,0,1);
     const preferred=preferredShoulder(eye,yaw,framingWeight);
-    shoulderBlend=dt ? T.MathUtils.damp(shoulderBlend,preferred,14,dt) : preferred;
+    shoulderBlend=snap ? preferred : T.MathUtils.damp(shoulderBlend,preferred,14,dt);
     cameraOffset(yaw,framingWeight,shoulderBlend);
     const available=availableCamera(eye,followOffset);
-    followDistance=Math.min(available,T.MathUtils.damp(followDistance,1,9,dt));
+    followDistance=snap ? available : Math.min(available,T.MathUtils.damp(followDistance,available,16,dt));
     showAvatar=followDistance>(showAvatar?.30:.40);
     camera.position.copy(eye).addScaledVector(followOffset,followDistance);
     const range=4.8;
     focus.copy(eye).add(followOffset.set(Math.cos(pitch)*sine,Math.sin(pitch),-Math.cos(pitch)*cosine).multiplyScalar(range));
     focus.y-=.23;
     const avatarRange=Math.hypot(eye.x-camera.position.x,eye.z-camera.position.z);
-    if (showAvatar) {
+    if (followDistance>.30) {
       const floorAngle=Math.atan2(.02-camera.position.y,avatarRange);
       const frameAngle=floorAngle+T.MathUtils.degToRad(camera.fov*.47);
       const focusRange=Math.hypot(focus.x-camera.position.x,focus.z-camera.position.z);
       const framedY=camera.position.y+focusRange*Math.tan(frameAngle);
-      const framing=1-T.MathUtils.smoothstep(Math.abs(pitch),.1,.65);
+      const framing=(1-T.MathUtils.smoothstep(Math.abs(pitch),.1,.65))*
+        T.MathUtils.smoothstep(followDistance,.30,.48);
       focus.y=T.MathUtils.lerp(focus.y,Math.min(focus.y,framedY),framing);
     }
     if (arrivalFocus) focus.lerp(arrivalFocus,framingWeight);
@@ -365,13 +367,14 @@ export function mountGallery(canvas                   , data      , options     
     position=next;
     yaw=angle;
     avatarFacing=yaw;
+    avatarHeading=yaw;
     pitch=tilt;
     arrivalFocus=target;
     arrivalWeight=target?1:0;
     leavingArrival=false;
     followDistance=1;
     showAvatar=true;
-    putCamera();
+    putCamera(0,true);
     lastUpdate=-Infinity;
     lastNearbyCheck=-Infinity;
     clearNearby();
@@ -599,6 +602,7 @@ export function mountGallery(canvas                   , data      , options     
   const look = (dx       ,dy       ) => {
     if (dx || (options.editor && dy)) leaveArrival();
     yaw += dx*0.0027;
+    if (dx) avatarHeading=yaw;
     if (options.editor) pitch = Math.min(1.35,Math.max(-1.35,pitch-dy*0.0027));
     putCamera();
   };
@@ -744,9 +748,10 @@ export function mountGallery(canvas                   , data      , options     
       const dx=position.x-previousPosition.x, dz=position.z-previousPosition.z;
       const distance=Math.hypot(dx,dz);
       if (thirdPerson) {
-        const heading=(distance>.0003?Math.atan2(dx,-dz):yaw)-avatarFacing;
-        const turn=T.MathUtils.damp(0,Math.atan2(Math.sin(heading),Math.cos(heading)),12,dt);
-        avatarFacing+=turn;
+        if (distance>.0003) avatarHeading=Math.atan2(dx,-dz);
+        else if (turn) avatarHeading=yaw;
+        const heading=avatarHeading-avatarFacing;
+        avatarFacing+=T.MathUtils.damp(0,Math.atan2(Math.sin(heading),Math.cos(heading)),12,dt);
         (model??fallback)?.step(dt,distance);
       }
       putCamera(dt);
@@ -853,11 +858,12 @@ export function mountGallery(canvas                   , data      , options     
       thirdPerson=value;
       updateProjection();
       avatarFacing=yaw;
+      avatarHeading=yaw;
       followDistance=1;
       showAvatar=true;
       clearNearby();
       positionOpening();
-      putCamera();
+      putCamera(0,true);
     },
     openNearbyPhoto(placementId        ) {
       if (!active || modal || background || contextLost) return;
