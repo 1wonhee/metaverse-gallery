@@ -1,9 +1,10 @@
 import * as T from 'three';
-import { EYE_HEIGHT, artworkFrameMargin, collides, length, onSurface, sceneBounds, surfaceAxes, walk, wallParts, wallTextDefaults } from './scene.js';
+import { EYE_HEIGHT, artworkFrameMargin, collides, courtyardGlazing, length, onSurface, sceneBounds, surfaceAxes, walk, wallParts, wallTextDefaults } from './scene.js';
                                              
 import {downlights, finishTexture, finishedWall, printShadowTexture, slimFrame, visitorShadowTexture, wallContactStrip, wallContactTexture} from './gallery-finish.js';
 import {cameraObstacle, cameraSweep, makeVisitorAvatar} from './visitor-avatar.js';
 import {loadVisitorModel} from './visitor-model.js';
+import {courtyardGarden,courtyardRoof,courtyardWindows} from './courtyard-garden.js';
 
 let publishedPhotoOrigin         =null;
 export function setPublishedPhotoOrigin(origin    ) {
@@ -240,6 +241,8 @@ export function mountGallery(canvas                   , data      , options     
   const roomWidth = bounds.maxX-bounds.minX;
   const roomDepth = bounds.maxZ-bounds.minZ;
   const center = {x:(bounds.maxX+bounds.minX)/2,z:(bounds.maxZ+bounds.minZ)/2};
+  const courtyard=data.appearance.openCourtyard?courtyardGlazing(data):null;
+  const glazedWalls=new Set(courtyard?.map(surface=>surface.id));
   const captionFont=getComputedStyle(document.documentElement).getPropertyValue('--gallery-font').trim() || 'system-ui, sans-serif';
   if (!options.editor) {
     white.map=finishTexture(false);
@@ -256,10 +259,12 @@ export function mountGallery(canvas                   , data      , options     
   physicalFloor.position.set(center.x,0,center.z);
   physicalFloor.rotation.x = -Math.PI/2;
   world.add(physicalFloor);
-  const top = new T.Mesh(new T.PlaneGeometry(roomWidth,roomDepth),ceiling);
+  const roof=courtyard?courtyardRoof(courtyard,roomWidth,roomDepth,center):new T.PlaneGeometry(roomWidth,roomDepth);
+  const top = new T.Mesh(roof,ceiling);
   top.position.set(center.x,sceneHeight,center.z);
   top.rotation.x = Math.PI/2;
   world.add(top);
+  if (courtyard) world.add(courtyardGarden(courtyard),courtyardWindows(courtyard));
 
   if (options.editor) {
     const grid = new T.GridHelper(1,26,0x817e77,0x817e77);
@@ -285,6 +290,10 @@ export function mountGallery(canvas                   , data      , options     
   const ceilingContact=contact?.clone();
   if (ceilingContact) ceilingContact.opacity=.11;
   for (const surface of data.surfaces) {
+    if (glazedWalls.has(surface.id)) {
+      if (!options.editor) for (const part of wallParts(surface)) obstacles.push(cameraObstacle(surface,part));
+      continue;
+    }
     const {tangent,distance} = surfaceAxes(surface);
     const rotation = -Math.atan2(tangent.z,tangent.x);
     const works=data.placements.filter(p=>p.surfaceId===surface.id);

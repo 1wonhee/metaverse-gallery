@@ -50,6 +50,7 @@ export const wallTextDefaults = {titleSize:100,bodySize:100,x:50,y:56,align:'lef
                     
                  
                       
+                            
     
                                  
   
@@ -58,6 +59,15 @@ export const LOCAL_ID = 'exhibition';
 export const id = () => crypto.randomUUID();
 export const EYE_HEIGHT = 1.58;
 export const CLEARANCE = 1.85;
+
+export function courtyardGlazing(scene      ) {
+  const ring=['north','east','south','west'].flatMap(side=>['corner-garden-'+side,'garden-'+side]);
+  const surfaces=ring.map(id=>scene.surfaces.find(surface=>surface.id===id));
+  if (surfaces.some((surface,index)=>!surface || surface.openings.length ||
+    surface.b.x!==surfaces[(index+1)%ring.length]?.a.x ||
+    surface.b.z!==surfaces[(index+1)%ring.length]?.a.z)) return null;
+  return surfaces             ;
+}
 export const BODY_RADIUS = 0.23;
 export const length = (surface         ) =>
   Math.hypot(surface.b.x - surface.a.x, surface.b.z - surface.a.z);
@@ -174,6 +184,9 @@ export function validate(value         , forPublish = false)                {
     const { wall, floor, ceiling, ambient, spot, spotAngle } = scene.appearance;
     if (![wall, floor, ceiling].every(color) || !finite(ambient, 0.1, 3) ||
       !finite(spot, 0, 35) || !finite(spotAngle, -85, 85)) return '공간 색상과 조명 값을 확인하세요.';
+    if (scene.appearance.openCourtyard!==undefined && typeof scene.appearance.openCourtyard!=='boolean') {
+      return '중정 정원 설정을 확인하세요.';
+    }
     if (!Array.isArray(scene.surfaces) || scene.surfaces.length > 180 ||
       !Array.isArray(scene.artworks) || scene.artworks.length > 100 ||
       !Array.isArray(scene.placements) || scene.placements.length > 160) return '장면 구성 한도를 초과했습니다.';
