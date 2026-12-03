@@ -45,7 +45,7 @@ export function courtyardWindows(ring          ) {
         float edge=pow(angle,2.5);
         float reflection=smoothstep(.15,.95,pane.y)*(.025+.095*edge);
         vec3 tint=mix(vec3(.64,.76,.76),vec3(.88,.93,.93),smoothstep(.1,.85,pane.y));
-        gl_FragColor=vec4(tint,.055+reflection+.17*edge);
+        gl_FragColor=vec4(tint,.025+reflection+.13*edge);
         #include <colorspace_fragment>
       }`
   });
@@ -61,7 +61,7 @@ export function courtyardWindows(ring          ) {
       void main(){
         float edge=smoothstep(0.0,.065,patch.x)*(1.0-smoothstep(.935,1.0,patch.x));
         float falloff=smoothstep(0.0,.06,patch.y)*pow(1.0-patch.y,1.6);
-        gl_FragColor=vec4(.97,.91,.78,.25*edge*falloff*strength);
+        gl_FragColor=vec4(.97,.91,.78,.17*edge*falloff*strength);
         #include <colorspace_fragment>
       }`
   });
@@ -103,6 +103,37 @@ export function courtyardWindows(ring          ) {
   return windows;
 }
 
+function groundGrain() {
+  const size=128;
+  const data=new Uint8Array(size*size*4);
+  const random=(x       ,y       )=>{
+    const n=Math.imul((x&127)+1,374761393)^Math.imul((y&127)+1,668265263);
+    return ((Math.imul(n^(n>>>13),1274126177)>>>0)%65536)/65536;
+  };
+  const cellNoise=(x       ,y       )=>random(x&31,y&31);
+  for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
+    const cellX=Math.floor(x/4),cellY=Math.floor(y/4);
+    let nearest=Infinity,tone=0;
+    for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++) {
+      const cx=cellX+i,cy=cellY+j;
+      const ox=x-(cx+.16+.68*cellNoise(cx,cy))*4;
+      const oy=y-(cy+.16+.68*cellNoise(cy+12,cx))*4;
+      const d=ox*ox+oy*oy;
+      if (d<nearest) {nearest=d;tone=cellNoise(cx+31,cy+19);}
+    }
+    const shade=214+25*tone-19*Math.min(1,nearest/13)+6*random(x,y);
+    data.set([shade+3,shade+1,shade-3,255],(y*size+x)*4);
+  }
+  const texture=new T.DataTexture(data,size,size);
+  texture.wrapS=texture.wrapT=T.RepeatWrapping;
+  texture.magFilter=T.LinearFilter;
+  texture.minFilter=T.LinearMipmapLinearFilter;
+  texture.generateMipmaps=true;
+  texture.colorSpace=T.SRGBColorSpace;
+  texture.needsUpdate=true;
+  return texture;
+}
+
 export function courtyardGarden(ring          ) {
   const group=new T.Group();
   const points=ring.map(s=>new T.Vector2(s.a.x,-s.a.z));
@@ -110,8 +141,12 @@ export function courtyardGarden(ring          ) {
   const centerX=(Math.min(...xs)+Math.max(...xs))/2;
   const centerZ=-(Math.min(...ys)+Math.max(...ys))/2;
   const scale=Math.min(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys))/21;
-  const gravel=new T.Mesh(new T.ShapeGeometry(outline(new T.Shape(),points)),new T.MeshStandardMaterial({
-    color:'#c6b9a3',roughness:1
+  const grain=groundGrain();
+  const gravelGeometry=new T.ShapeGeometry(outline(new T.Shape(),points));
+  const uv=gravelGeometry.getAttribute('uv');
+  for (let i=0;i<uv.count;i++) uv.setXY(i,uv.getX(i)*1.65,uv.getY(i)*1.65);
+  const gravel=new T.Mesh(gravelGeometry,new T.MeshStandardMaterial({
+    color:'#c6b9a3',roughness:1,map:grain,bumpMap:grain,bumpScale:.022
   }));
   gravel.position.y=.012;
   gravel.rotation.x=-Math.PI/2;
@@ -143,11 +178,11 @@ export function courtyardGarden(ring          ) {
   sky.renderOrder=-1;
   group.add(sky);
 
-  const soil=new T.MeshStandardMaterial({color:'#625d46',roughness:1});
+  const soil=new T.MeshStandardMaterial({color:'#756d52',roughness:1,map:grain,bumpMap:grain,bumpScale:.012});
   const bark=new T.MeshStandardMaterial({color:'#695748',roughness:1});
-  const leaf=new T.MeshStandardMaterial({color:'#ffffff',roughness:1});
+  const leaf=new T.MeshStandardMaterial({color:'#ffffff',roughness:.86,side:T.DoubleSide});
   const grass=new T.MeshStandardMaterial({color:'#ffffff',roughness:1,side:T.DoubleSide});
-  const stone=new T.MeshStandardMaterial({color:'#746e66',roughness:.96,flatShading:true});
+  const stone=new T.MeshStandardMaterial({color:'#77736d',roughness:.96,map:grain,bumpMap:grain,bumpScale:.014});
   const sun=new T.DirectionalLight('#fff3d9',.31);
   sun.position.set(-8,19,-6);
   group.add(sun);
@@ -161,7 +196,7 @@ export function courtyardGarden(ring          ) {
     mesh.scale.set(sx,sy,sz);
     landscape.add(mesh);
   };
-  const branchGeometry=new T.CylinderGeometry(.56,1,1,9);
+  const branchGeometry=new T.CylinderGeometry(.60,1,1,9);
   const up=new T.Vector3(0,1,0);
   const branch=(from          ,to          ,radius       )=>{
     const segment=new T.Mesh(branchGeometry,bark);
@@ -171,46 +206,90 @@ export function courtyardGarden(ring          ) {
     segment.quaternion.setFromUnitVectors(up,axis.normalize());
     landscape.add(segment);
   };
-  const molds=[{x:-2.8,z:.75,size:1.05},{x:4.6,z:-3.6,size:.82},{x:4.4,z:4.3,size:.63}];
-  const crowns=new T.InstancedMesh(new T.IcosahedronGeometry(1,2),leaf,molds.length*7*14);
+  const trees=[{x:-2.8,z:.75,size:1.05},{x:4.6,z:-3.6,size:.82},{x:4.4,z:4.3,size:.70}];
+  const arms=8,shoots=7,leaves=60;
+  const leafGeometry=new T.BufferGeometry();
+  leafGeometry.setAttribute('position',new T.Float32BufferAttribute([
+    0,0,0,-.25,.03,.25,-.23,.045,.62,0,.07,1,.23,.045,.62,.25,.03,.25,0,.095,.47
+  ],3));
+  leafGeometry.setIndex([0,5,6,0,6,1,1,6,2,2,6,3,3,6,4,4,6,5]);
+  leafGeometry.computeVertexNormals();
+  const crowns=new T.InstancedMesh(leafGeometry,leaf,trees.length*arms*shoots*leaves);
   const bladeGeometry=new T.BufferGeometry();
   bladeGeometry.setAttribute('position',new T.Float32BufferAttribute([
     -.065,0,0,.065,0,0,-.036,.45,.08,.052,.45,.08,.10,.92,.28
   ],3));
   bladeGeometry.setIndex([0,1,2,1,3,2,2,3,4]);
   bladeGeometry.computeVertexNormals();
-  const grasses=new T.InstancedMesh(bladeGeometry,grass,molds.length*156);
+  const grasses=new T.InstancedMesh(bladeGeometry,grass,trees.length*210);
   const transform=new T.Object3D();
-  const leafColors=['#425448','#50664b','#69764f','#7c8059','#5e6e50'];
+  const leafColors=['#3b5031','#506642','#566f40','#71804b','#626f3b','#87915c'].map(hex=>new T.Color(hex));
   const grassColors=['#616a4c','#828468','#969268','#515e4a'];
+  const shadowMaterial=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    vertexShader:`
+      varying vec2 st;
+      void main(){st=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+    fragmentShader:`
+      varying vec2 st;
+      void main(){
+        vec2 p=st*2.0-1.0;
+        float dist=length(p);
+        float broken=sin(24.0*p.x+7.0*p.y)*sin(15.0*p.y-3.0*p.x);
+        float mask=(1.0-smoothstep(.10,.98,dist))*(.77+.23*broken);
+        gl_FragColor=vec4(.19,.19,.15,.25*mask);
+        #include <colorspace_fragment>
+      }`
+  });
   let crownIndex=0,grassIndex=0;
-  for (const {x,z,size} of molds) {
-    const oval=new T.Mesh(new T.CircleGeometry(1,48),soil);
+  for (const {x,z,size} of trees) {
+    const bed=Array.from({length:64},(_,i)=>{
+      const theta=i*2*Math.PI/64;
+      const radius=1+.09*Math.sin(theta*3+x)+.045*Math.sin(theta*7-z);
+      return new T.Vector2(radius*Math.cos(theta),radius*Math.sin(theta));
+    });
+    const oval=new T.Mesh(new T.ShapeGeometry(outline(new T.Shape(),bed)),soil);
     oval.rotation.x=-Math.PI/2;
     place(oval,x,.025,z,3.05*size,2.08*size,1);
+    const shade=new T.Mesh(new T.PlaneGeometry(1,1),shadowMaterial);
+    shade.rotation.set(-Math.PI/2,0,.32);
+    place(shade,x+1.36*size,.029,z+.72*size,6.4*size,4.2*size,1);
     const foot=new T.Vector3(x,.03,z);
-    const fork=new T.Vector3(x-.26*size,2.55*size,z+.17*size);
-    branch(foot,fork,.17*size);
-    for (let arm=0;arm<7;arm++) {
-      const angle=arm*2.4;
-      const span=(.84+random()*.75)*size;
-      const shoulder=fork.clone().add(new T.Vector3(Math.cos(angle)*span,(.3+random()*.65)*size,Math.sin(angle)*span));
-      const tip=shoulder.clone().add(new T.Vector3(Math.cos(angle)*size*.75,(.45+random()*.68)*size,Math.sin(angle)*size*.73));
-      branch(fork,shoulder,.079*size);
-      branch(shoulder,tip,.043*size);
-      for (let lobe=0;lobe<14;lobe++) {
-        const theta=random()*Math.PI*2;
-        const orbit=Math.sqrt(random())*.98*size;
-        const radius=(.25+random()*.43)*size;
-        transform.position.set(tip.x+Math.cos(theta)*orbit,tip.y+(random()-.52)*size,tip.z+Math.sin(theta)*orbit);
-        transform.rotation.set(random(),theta,random()*.5);
-        transform.scale.set(radius*1.18,radius*.64,radius);
-        transform.updateMatrix();
-        crowns.setMatrixAt(crownIndex,transform.matrix);
-        crowns.setColorAt(crownIndex++,new T.Color(leafColors[Math.floor(random()*leafColors.length)]));
+    const bend=new T.Vector3(x+.11*size,1.55*size,z-.12*size);
+    const fork=new T.Vector3(x-.23*size,2.83*size,z+.17*size);
+    branch(foot,bend,.16*size);
+    branch(bend,fork,.113*size);
+    for (let arm=0;arm<arms;arm++) {
+      const angle=arm*2.399+x;
+      const span=(.88+random()*.95)*size;
+      const base=bend.clone().lerp(fork,.44+arm*.08);
+      const elbow=base.clone().add(new T.Vector3(Math.cos(angle)*span,.63*size,Math.sin(angle)*span));
+      const tip=elbow.clone().add(new T.Vector3(Math.cos(angle)*size*.78,(.48+random()*.72)*size,Math.sin(angle)*size*.78));
+      branch(base,elbow,.073*size);
+      branch(elbow,tip,.041*size);
+      for (let shoot=0;shoot<shoots;shoot++) {
+        const at=elbow.clone().lerp(tip,.18+.12*shoot);
+        const fan=angle+(shoot%2?-.91:.91)*(1-.068*shoot);
+        const reach=(.46+random()*.52)*size;
+        const twig=at.clone().add(new T.Vector3(Math.cos(fan)*reach,(.20+random()*.35)*size,Math.sin(fan)*reach));
+        branch(at,twig,.012*size);
+        for (let l=0;l<leaves;l++) {
+          const theta=random()*Math.PI*2;
+          const orbit=Math.sqrt(random())*.42*size;
+          const extent=(.115+random()*.13)*size;
+          transform.position.copy(at).lerp(twig,.34+random()*.84);
+          transform.position.x+=Math.cos(theta)*orbit;
+          transform.position.z+=Math.sin(theta)*orbit;
+          transform.position.y+=(random()-.49)*.47*size;
+          transform.rotation.set((random()-.5)*1.3,theta,(random()-.5)*1.65);
+          transform.scale.setScalar(extent);
+          transform.updateMatrix();
+          crowns.setMatrixAt(crownIndex,transform.matrix);
+          crowns.setColorAt(crownIndex++,leafColors[Math.floor(random()*leafColors.length)]);
+        }
       }
     }
-    for (let blade=0;blade<156;blade++) {
+    for (let blade=0;blade<210;blade++) {
       const angle=random()*Math.PI*2;
       const radius=Math.sqrt(random())*.91*size;
       const height=(.16+random()*.48)*size;
@@ -222,8 +301,17 @@ export function courtyardGarden(ring          ) {
       grasses.setColorAt(grassIndex++,new T.Color(grassColors[Math.floor(random()*grassColors.length)]));
     }
   }
+  const disposeGrain=()=>grain.dispose();
+  gravel.material.addEventListener('dispose',disposeGrain);
   landscape.add(crowns,grasses);
-  const rockGeometry=new T.IcosahedronGeometry(1,1);
+  const rockGeometry=new T.IcosahedronGeometry(1,3);
+  const vertices=rockGeometry.getAttribute('position');
+  for (let i=0;i<vertices.count;i++) {
+    const x=vertices.getX(i),y=vertices.getY(i),z=vertices.getZ(i);
+    const ridge=1+.095*Math.sin(9*x+3*z)*Math.cos(6*y-4*z)+.074*Math.sin(8*z+5*y);
+    vertices.setXYZ(i,x*ridge,Math.max(-.65,Math.min(.86,y*ridge)),z*ridge);
+  }
+  rockGeometry.computeVertexNormals();
   for (const [x,z,w,h,d] of [[-.45,-.7,1.02,.46,.72],[.65,-.27,.68,.31,.55],[-4.5,1.8,.53,.24,.38],[4.1,-4.9,.71,.33,.45]]) {
     const rock=new T.Mesh(rockGeometry,stone);
     rock.rotation.set(.15,x,.14);
