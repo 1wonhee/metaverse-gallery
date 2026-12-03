@@ -28,11 +28,12 @@ export function roundGalleryFloor(boundary          ,width       ,depth       ,c
   return geometry;
 }
 
-const sunOffset=new T.Vector3(-34,33,-25);
+// The plan's north is -Z. Keep the winter afternoon key low in the southwest.
+const sunOffset=new T.Vector3(-34,12.3,25);
 const sunTravel=new T.Vector2(-sunOffset.x,-sunOffset.z).normalize();
 
 export function courtyardSun(center      ,width       ,depth       ,mapSize       ) {
-  const sun=new T.DirectionalLight('#fff0d9',1.65);
+  const sun=new T.DirectionalLight('#ffd4a6',1.72);
   sun.target.position.set(center.x,0,center.z);
   sun.position.copy(sun.target.position).addScaledVector(sunOffset,1.45);
   if (!mapSize) return sun;
@@ -103,7 +104,7 @@ export function courtyardWindows(ring          ) {
         float feather=mix(.035,.18,patch.y);
         float edge=smoothstep(0.0,feather,patch.x)*(1.0-smoothstep(1.0-feather,1.0,patch.x));
         float falloff=smoothstep(0.0,.075,patch.y)*pow(1.0-patch.y,1.6);
-        vec3 light=mix(vec3(.76,.85,.96),vec3(.98,.88,.70),sun);
+        vec3 light=mix(vec3(.72,.82,.96),vec3(.99,.73,.48),sun);
         gl_FragColor=vec4(light,edge*falloff*mix(.05,.085,sun));
         #include <colorspace_fragment>
       }`
@@ -237,15 +238,17 @@ export function courtyardGarden(ring          ,signal            ,onTreeReady   
       }
       void main(){
         vec3 ray=normalize(heading);
-        vec3 horizon=vec3(.82,.89,.94);
-        vec3 zenith=vec3(.24,.49,.75);
+        vec3 horizon=vec3(.83,.87,.92);
+        vec3 zenith=vec3(.23,.43,.69);
         vec3 sky=mix(horizon,zenith,pow(clamp(ray.y,0.0,1.0),.62));
         vec2 clouds=ray.xz/max(ray.y+.23,.16)*vec2(3.3,5.4)+vec2(9.4,13.9);
         float volume=.62*cloudNoise(clouds)+.26*cloudNoise(clouds*2.08)+.12*cloudNoise(clouds*4.11);
         float highClouds=smoothstep(.49,.71,volume)*smoothstep(.04,.27,ray.y);
         sky=mix(sky,vec3(.94,.95,.96),highClouds*.62);
         float towardSun=max(0.0,dot(ray,sunBearing));
-        sky+=vec3(.54,.40,.24)*(pow(towardSun,36.0)*.25+pow(towardSun,880.0)*.42);
+        float warmHaze=pow(towardSun,7.0)*(1.0-smoothstep(.08,.60,ray.y))*.45;
+        sky=mix(sky,vec3(.98,.71,.49),warmHaze);
+        sky+=vec3(.59,.37,.17)*(pow(towardSun,36.0)*.24+pow(towardSun,880.0)*.43);
         gl_FragColor=vec4(sky,1.0);
         #include <colorspace_fragment>
       }`
