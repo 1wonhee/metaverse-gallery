@@ -124,7 +124,11 @@ h1,h2,h3,p{margin:0}
 .caption-dialog::backdrop{background:#17171473}
 .caption-content{position:relative;padding:24px 64px 24px 22px;overflow-wrap:anywhere}
 .caption-content h2{font-size:clamp(20px,4vw,26px);line-height:1.3;font-weight:650}
-.caption-content p{margin:12px 0 0;white-space:pre-wrap;color:#e2e0d8;font-size:15px;line-height:1.65}
+.caption-content p{margin:12px 0 0;white-space:pre-wrap;word-break:keep-all;color:#e2e0d8;font-size:15px;line-height:1.75}
+@media (max-width:480px){
+  .caption-content{padding:20px}
+  .caption-content h2{padding-right:42px}
+}
 .caption-close{
   position:absolute;right:8px;top:8px;display:grid;place-items:center;width:44px;height:44px;
   border:1px solid transparent;border-radius:50%;padding:0;background:transparent;color:inherit
@@ -238,6 +242,9 @@ legend{font-size:11px;padding:0 3px}
   transform:translateX(-100%)
 }
 .viewer.is-walking :is(.viewport-tools,.joystick){z-index:2}
+.viewer.is-walking .nearby-work[data-compact]{
+  left:50%;top:auto;bottom:var(--viewer-bottom);transform:translateX(-50%)
+}
 .nearby-work-button{
   pointer-events:auto;display:inline-flex;align-items:center;gap:3px;min-height:44px;padding:5px 12px;
   border-radius:99px;font-size:12px;font-weight:600;line-height:1.2;white-space:nowrap

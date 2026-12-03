@@ -21,13 +21,17 @@ export function photoUrl(assetId        , variant = 'display') {
                                             
                                               
                                                     
-                                                         
+                                                                         
                                 
                                       
                           
                          
   
                                          
+const touchOffsets=[0,-.5,.5,-1,1];
+const captionTouchSamples=touchOffsets.flatMap(dx=>touchOffsets.map(dy=>({dx,dy})))
+  .filter(({dx,dy})=>dx*dx+dy*dy>0 && dx*dx+dy*dy<=1)
+  .sort((a,b)=>Math.hypot(a.dx,a.dy)-Math.hypot(b.dx,b.dy));
 
 function paintLine(paint                         ,text       ,y       ,width       ) {
   const characters=Array.from(text.replace(/\s+/g,' ').trim()).slice(0,220);
@@ -448,16 +452,17 @@ export function mountGallery(canvas                   , data      , options     
     const front=margin ? .006 : 0;
     photoCorner.set(right,lower,front).applyMatrix4(picture.matrixWorld).project(camera);
     photoLowerLeft.set(-right,lower,front).applyMatrix4(picture.matrixWorld).project(camera);
-    if (Math.abs(photoCorner.z)>1 || Math.abs(photoLowerLeft.z)>1) return null;
-    if (Math.abs(photoCorner.x)>.99 || Math.abs(photoCorner.y)>.98) {
+    if (Math.abs(photoCorner.z)>1 || Math.abs(photoLowerLeft.z)>1 ||
+        Math.abs(photoCorner.x)>.99 || Math.abs(photoCorner.y)>.98) {
       projection.copy(picture.position).project(camera);
       if (Math.abs(projection.x)>.99 || Math.abs(projection.y)>.98 || Math.abs(projection.z)>1) return null;
     }
     const bottom=(1-Math.min(photoCorner.y,photoLowerLeft.y))*50;
     projection.set(right,lower-captionGap,front).applyMatrix4(picture.matrixWorld).project(camera);
     const y=Math.max((1-projection.y)*50,bottom);
-    if ((1-y/100)*canvas.clientHeight<44) return null;
-    return {x:T.MathUtils.clamp((photoCorner.x+1)*50,1,99),y};
+    const compact=Math.abs(photoCorner.z)>1 || Math.abs(photoLowerLeft.z)>1 || (1-y/100)*canvas.clientHeight<44;
+    if (compact && thirdPerson) return null;
+    return {x:T.MathUtils.clamp((photoCorner.x+1)*50,1,99),y,compact};
   }
   function updateNearby(now       ,force=false) {
     if (!options.onNearby || !active || modal || background || contextLost) return;
@@ -634,13 +639,9 @@ export function mountGallery(canvas                   , data      , options     
     const wall=hit?.object.userData.surfaceId;
     if (tolerance && wall && hit && !hit.object.userData.art && hit.distance<7) {
       const {x:padX,y:padY}=tolerance;
-      for (const [dx,dy] of [[0,padY],[0,-padY],[padX,0],[-padX,0],
-        [padX,padY],[padX,-padY],[-padX,padY],[-padX,-padY]]) {
-        const edge=cast(x+dx,y+dy);
-        if (edge?.object.userData.caption && edge.object.userData.surfaceId===wall && edge.distance<7) {
-          hit=edge;
-          break;
-        }
+      for (const {dx,dy} of captionTouchSamples) {
+        const edge=cast(x+dx*padX,y+dy*padY);
+        if (edge?.object.userData.caption && edge.object.userData.surfaceId===wall && edge.distance<7) {hit=edge;break;}
       }
     }
     if (hit?.object.userData.art && (options.editor || hit.object.userData.caption) && hit.distance<=12) {
@@ -661,7 +662,7 @@ export function mountGallery(canvas                   , data      , options     
     if (!point) return;
     if (!options.editor && event.pointerType==='mouse') hoverPoint=point;
     if (same) pick(point.x,point.y,
-      !options.editor && event.pointerType==='touch'?{x:24/point.width,y:24/point.height}:undefined);
+      !options.editor && event.pointerType==='touch'?{x:32/point.width,y:32/point.height}:undefined);
   };
   const locked = () => {
     clearHover();
@@ -688,8 +689,8 @@ export function mountGallery(canvas                   , data      , options     
   function updateProjection() {
     if (!options.editor) {
       const shortLandscape=portrait===false && canvas.clientHeight<=540;
-      camera.fov=!thirdPerson && shortLandscape ? 76 :
-        T.MathUtils.lerp(54,70,T.MathUtils.clamp((1.1-camera.aspect)/.65,0,1));
+      const standard=T.MathUtils.lerp(54,70,T.MathUtils.clamp((1.1-camera.aspect)/.65,0,1));
+      camera.fov=thirdPerson ? standard : shortLandscape ? 76 : Math.max(68,standard);
     }
     camera.updateProjectionMatrix();
   }

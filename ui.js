@@ -267,6 +267,7 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,onPhoto,editor=
           if (!target) return;
           target.style.visibility=anchor?'visible':'hidden';
           if (!anchor) return;
+          target.toggleAttribute('data-compact',anchor.compact);
           target.style.setProperty('--photo-x',anchor.x+'%');
           target.style.setProperty('--photo-y',anchor.y+'%');
         },
