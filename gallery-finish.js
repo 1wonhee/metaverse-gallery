@@ -80,6 +80,11 @@ function tileNoise(x       ,y       ,grid       ,seed       ) {
     T.MathUtils.lerp(sample(ix,iy+1),sample(ix+1,iy+1),u),v);
 }
 
+function tileSeed(col       ,row       ,grid       ) {
+  const key=Math.imul((col%grid+grid)%grid+1,668265263)^Math.imul((row%grid+grid)%grid+1,374761393);
+  return Math.imul(key^(key>>>13),1274126177)>>>0;
+}
+
 function repeatTexture(pixels           ,size       ,visual        ) {
   const texture=new T.DataTexture(pixels,size,size);
   if (visual) texture.colorSpace=T.SRGBColorSpace;
@@ -92,9 +97,10 @@ function repeatTexture(pixels           ,size       ,visual        ) {
 }
 
 export function finishTextures(floor        ) {
-  const size=256;
+  const size=floor?512:256;
   const colors=new Uint8Array(size*size*4);
   const relief=new Uint8Array(size*size*4);
+  const grid=112;
   for (let y=0;y<size;y++) {
     for (let x=0;x<size;x++) {
       const broad=tileNoise(x*4/size,y*4/size,4,31);
@@ -103,15 +109,92 @@ export function finishTextures(floor        ) {
       const grit=tileNoise(x*61/size,y*61/size,61,127);
       const grain=tileNoise(x,y,size,313);
       const pores=T.MathUtils.smoothstep(-grit,.56,.97);
-      const value=floor?246+broad*4+cloud*3.4+grit*2.25+grain*1.8-pores*6:
-        251+broad*1.6+cloud*1.25+grain*1.65-pores*2.6;
       const at=(y*size+x)*4;
-      colors.set([value,value-(floor ? .62 : .15),value-(floor ? 1.5 : .55),255],at);
-      relief.set([148+cloud*13+grit*13+grain*9-pores*32,
-        floor?207+cloud*14+grit*7:238+cloud*7+grit*4,255,255],at);
+      if (!floor) {
+        const trowel=tileNoise(x*17/size+2.7*drift,y*17/size+.8*broad,17,205);
+        const value=249+broad*2+cloud*2+trowel*1.7+grain*1.5-pores*4;
+        colors.set([value,value-.55,value-1.2,255],at);
+        relief.set([142+cloud*11+trowel*13+grit*16+grain*8-pores*39,238+trowel*8+grit*4,255,255],at);
+        continue;
+      }
+
+      const px=x*grid/size,py=y*grid/size;
+      const ix=Math.floor(px),iy=Math.floor(py);
+      let best=Infinity,chip=0;
+      for (let j=-1;j<=1;j++) {
+        for (let i=-1;i<=1;i++) {
+          const seed=tileSeed(ix+i,iy+j,grid);
+          const dx=px-ix-i-.15-.70*(seed&255)/255;
+          const dy=py-iy-j-.15-.70*((seed>>>8)&255)/255;
+          const cut=(seed&1)?dx+dy:dx-dy;
+          const radius=.22+.30*((seed>>>16)&255)/255;
+          const distance=(Math.max(Math.abs(dx),Math.abs(dy),Math.abs(cut)*.72)+.1*Math.hypot(dx,dy))/radius;
+          if (distance<best) {best=distance;chip=seed>>>24;}
+        }
+      }
+      const fleck=1-T.MathUtils.smoothstep(.62,.98,best);
+      const bedding=241+broad*5+cloud*4+grit*2+grain*1.6-pores*3;
+      const mineral=chip<51?162+chip*.68:chip<112?208+(chip-51)*.43:232+(chip-112)*.13;
+      const warm=chip<51?2:chip<112?7:1;
+      const value=T.MathUtils.lerp(bedding,mineral+4*grit,fleck);
+      colors.set([value,value-.75-warm*fleck*.45,value-2-warm*fleck,255],at);
+      relief.set([151+cloud*12+grain*7+fleck*12-pores*17,153+cloud*16+grit*8-fleck*25,255,255],at);
     }
   }
   return {color:repeatTexture(colors,size,true),detail:repeatTexture(relief,size,false)};
+}
+
+export function brushedMetal() {
+  const size=128,pixels=new Uint8Array(size*size*4);
+  for (let y=0;y<size;y++) {
+    for (let x=0;x<size;x++) {
+      const grain=tileNoise(x,y*5/size,size,91);
+      const band=tileNoise(x*34/size,y*34/size,34,76);
+      pixels.set([146+15*grain+6*band,139+17*grain+11*band,255,255],(y*size+x)*4);
+    }
+  }
+  return repeatTexture(pixels,size,false);
+}
+
+export function reflectCourtyardWindows(material                       ,ring          ,center                    ) {
+  const points=ring.map(({a})=>a);
+  const radius=points.reduce((sum,p)=>sum+Math.hypot(p.x-center.x,p.z-center.z),0)/points.length;
+  const phase=Math.atan2(points[0].z-center.z,points[0].x-center.x);
+  const height=ring.reduce((sum,s)=>sum+s.height,0)/ring.length;
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.courtyardCenter={value:new T.Vector2(center.x,center.z)};
+    shader.uniforms.courtyardWindow={value:new T.Vector4(radius,phase,ring.length/(2*Math.PI),height)};
+    shader.vertexShader='varying vec3 galleryFloorPoint;\n'+shader.vertexShader.replace('#include <worldpos_vertex>',
+      '#include <worldpos_vertex>\n galleryFloorPoint=(modelMatrix*vec4(transformed,1.0)).xyz;');
+    shader.fragmentShader=`
+      varying vec3 galleryFloorPoint;
+      uniform vec2 courtyardCenter;
+      uniform vec4 courtyardWindow;
+    `+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      vec3 towardEye=normalize(cameraPosition-galleryFloorPoint);
+      vec3 reflectedRay=reflect(-towardEye,vec3(0.0,1.0,0.0));
+      vec2 radial=galleryFloorPoint.xz-courtyardCenter;
+      vec2 horizontal=reflectedRay.xz;
+      float rayScale=max(dot(horizontal,horizontal),.00001);
+      float halfB=dot(radial,horizontal);
+      float disc=halfB*halfB-rayScale*(dot(radial,radial)-courtyardWindow.x*courtyardWindow.x);
+      float travel=(-halfB-sqrt(max(disc,0.0)))/rayScale;
+      vec2 hit=radial+horizontal*travel;
+      float paneHeight=galleryFloorPoint.y+travel*reflectedRay.y;
+      float phase=(atan(hit.y,hit.x)-courtyardWindow.y)*courtyardWindow.z;
+      float joint=abs(fract(phase+.5)-.5);
+      float feather=clamp(fwidth(phase)+roughnessFactor*.14,.055,.25);
+      float glazing=smoothstep(0.0,feather,joint);
+      float vertical=smoothstep(.02,.25,paneHeight)*
+        (1.0-smoothstep(courtyardWindow.w-.38,courtyardWindow.w+.45,paneHeight));
+      float visible=step(.00001,disc)*step(.025,travel)*vertical;
+      float fresnel=.035+.33*pow(1.0-clamp(towardEye.y,0.0,1.0),3.4);
+      float roughnessFade=1.0-.79*roughnessFactor;
+      float reflection=visible*mix(.23,1.0,glazing)*fresnel*roughnessFade*exp(-.13*max(0.0,travel));
+      outgoingLight+=reflection*mix(vec3(.58,.67,.78),vec3(.82,.89,.97),clamp(paneHeight/courtyardWindow.w,0.0,1.0));
+      #include <opaque_fragment>
+    `);
+  };
 }
 
 export function slimFrame(width       ,height       ,edge       ,depth       ) {

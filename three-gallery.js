@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { EYE_HEIGHT, artworkFrameMargin, collides, courtyardGlazing, length, onSurface, roundGalleryBoundary, sceneBounds, surfaceAxes, walk, wallParts, wallTextDefaults } from './scene.js';
                                              
-import {downlights, finishTextures, finishedWall, printShadowTexture, slimFrame, visitorShadowTexture, wallContactStrip, wallContactTexture} from './gallery-finish.js';
+import {downlights, finishTextures, finishedWall, printShadowTexture, reflectCourtyardWindows, slimFrame, visitorShadowTexture, wallContactStrip, wallContactTexture} from './gallery-finish.js';
 import {cameraObstacle, cameraSweep, makeVisitorAvatar} from './visitor-avatar.js';
 import {loadVisitorModel} from './visitor-model.js';
 import {courtyardGarden,courtyardRoof,courtyardSun,courtyardWindows,roundGalleryFloor} from './courtyard-garden.js';
@@ -266,11 +266,12 @@ export function mountGallery(canvas                   , data      , options     
       material.map=color;
       material.bumpMap=detail;
       material.roughnessMap=detail;
-      material.bumpScale=isFloor ? .026 : .010;
+      material.bumpScale=isFloor ? .013 : .009;
       material.roughness=1;
     };
     setFinish(white,false,1,1);
     setFinish(floor,true,roomWidth/3.6,roomDepth/3.6);
+    if (courtyard && round) reflectCourtyardWindows(floor,courtyard,center);
     ceiling.emissive.copy(ceiling.color);
     ceiling.emissiveIntensity=courtyard ? .12 : .19;
   }

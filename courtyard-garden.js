@@ -2,6 +2,7 @@ import * as T from 'three';
 import {mergeGeometries} from './vendor/utils/BufferGeometryUtils.js';
 import {onSurface,surfaceAxes} from './scene.js';
                                               
+import {brushedMetal} from './gallery-finish.js';
 
 function outline(shape       ,points            ) {
   shape.moveTo(points[0].x,points[0].y);
@@ -52,7 +53,10 @@ export function courtyardSun(center      ,width       ,depth       ,mapSize     
 
 export function courtyardWindows(ring          ) {
   const windows=new T.Group();
-  const frame=new T.MeshStandardMaterial({color:'#51514a',metalness:.22,roughness:.39});
+  const brush=brushedMetal();
+  const frame=new T.MeshStandardMaterial({color:'#5c5d58',metalness:.46,roughness:.79,
+    roughnessMap:brush,bumpMap:brush,bumpScale:.0018});
+  frame.addEventListener('dispose',()=>brush.dispose());
   const stone=new T.MeshStandardMaterial({color:'#b6ad9d',roughness:.86});
   const glass=new T.ShaderMaterial({
     side:T.DoubleSide,transparent:true,depthWrite:false,
@@ -75,7 +79,7 @@ export function courtyardWindows(ring          ) {
         vec3 reflected=reflect(-view,perpendicular);
         float sky=smoothstep(-.12,.65,reflected.y);
         float horizon=1.0-smoothstep(.0,.36,abs(reflected.y-.12));
-        float fresnel=.024+.24*pow(grazing,3.8);
+        float fresnel=.041+.24*pow(grazing,4.2);
         vec3 reflection=mix(vec3(.48,.46,.39),vec3(.61,.76,.86),sky);
         gl_FragColor=vec4(reflection,fresnel*(.66+.34*sky)+.032*horizon);
         #include <colorspace_fragment>
