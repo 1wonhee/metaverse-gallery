@@ -1,5 +1,5 @@
 {
-  "revision": 6,
+  "revision": 7,
   "scene": {
     "schemaVersion": 1,
     "id": "exhibition",
@@ -76,6 +76,33 @@
     ],
     "artworks": [
       {
+        "assetId": "6fb7b40d-f05e-4bd5-a248-83e795f9c262",
+        "pixelWidth": 2048,
+        "pixelHeight": 1365,
+        "id": "f34a146b-35f1-4484-84b1-07192f91fe9c",
+        "title": "05_멈춘 바람",
+        "artist": "",
+        "description": ""
+      },
+      {
+        "assetId": "848dc260-3515-430f-a430-cc7861d92d9e",
+        "pixelWidth": 1365,
+        "pixelHeight": 2048,
+        "id": "fb045118-e5d7-4a5b-887e-39ec53188389",
+        "title": "04_깨진 경계",
+        "artist": "",
+        "description": ""
+      },
+      {
+        "assetId": "3f33f545-ffa2-4aab-a645-1c365a1285b7",
+        "pixelWidth": 2048,
+        "pixelHeight": 1365,
+        "id": "85688001-5791-4035-ad98-81cfc1a3f1cf",
+        "title": "03_바람 빠진 오후",
+        "artist": "",
+        "description": ""
+      },
+      {
         "assetId": "816cfe90-2835-4c66-b4b7-821f0101c238",
         "pixelWidth": 2048,
         "pixelHeight": 1365,
@@ -101,7 +128,7 @@
         "surfaceId": "f46c791d-a1e7-4a54-91d1-4a1836c6e748",
         "side": 1,
         "width": 1.5,
-        "offset": 3,
+        "offset": 4,
         "height": 1.6,
         "frame": true,
         "caption": true
@@ -112,7 +139,40 @@
         "surfaceId": "f46c791d-a1e7-4a54-91d1-4a1836c6e748",
         "side": 1,
         "width": 1.45,
-        "offset": 1,
+        "offset": 2,
+        "height": 1.58,
+        "frame": true,
+        "caption": true
+      },
+      {
+        "id": "b11d6959-1f66-48bd-890d-1988aabacc5b",
+        "artId": "85688001-5791-4035-ad98-81cfc1a3f1cf",
+        "surfaceId": "f46c791d-a1e7-4a54-91d1-4a1836c6e748",
+        "side": 1,
+        "width": 1.45,
+        "offset": 6,
+        "height": 1.58,
+        "frame": true,
+        "caption": true
+      },
+      {
+        "id": "069038b7-aab7-48af-9ef4-f3b5c4358c01",
+        "artId": "fb045118-e5d7-4a5b-887e-39ec53188389",
+        "surfaceId": "f46c791d-a1e7-4a54-91d1-4a1836c6e748",
+        "side": 1,
+        "width": 1.45,
+        "offset": 8,
+        "height": 1.58,
+        "frame": true,
+        "caption": true
+      },
+      {
+        "id": "38372469-43e2-4c94-9211-dd5a091a37b2",
+        "artId": "f34a146b-35f1-4484-84b1-07192f91fe9c",
+        "surfaceId": "f46c791d-a1e7-4a54-91d1-4a1836c6e748",
+        "side": 1,
+        "width": 1.45,
+        "offset": 10,
         "height": 1.58,
         "frame": true,
         "caption": true
