@@ -9,11 +9,21 @@ function outline(shape       ,points            ) {
   return shape;
 }
 
-export function courtyardRoof(ring          ,width       ,depth       ,center      ) {
+export function courtyardRoof(ring               ,width       ,depth       ,center      ,boundary           ) {
   const x=width/2,z=depth/2;
-  const roof=outline(new T.Shape(),[[-x,-z],[-x,z],[x,z],[x,-z]].map(([x,z])=>new T.Vector2(x,z)));
-  roof.holes.push(outline(new T.Path(),ring.map(({a})=>new T.Vector2(a.x-center.x,a.z-center.z))));
+  const points=boundary?boundary.map(({a})=>new T.Vector2(a.x-center.x,a.z-center.z)):
+    [[-x,-z],[-x,z],[x,z],[x,-z]].map(([x,z])=>new T.Vector2(x,z));
+  const roof=outline(new T.Shape(),points);
+  if (ring) roof.holes.push(outline(new T.Path(),ring.map(({a})=>new T.Vector2(a.x-center.x,a.z-center.z))));
   return new T.ShapeGeometry(roof);
+}
+
+export function roundGalleryFloor(boundary          ,width       ,depth       ,center      ) {
+  const floor=outline(new T.Shape(),boundary.map(({a})=>new T.Vector2(a.x-center.x,center.z-a.z)));
+  const geometry=new T.ShapeGeometry(floor);
+  const uv=geometry.getAttribute('uv');
+  for (let i=0;i<uv.count;i++) uv.setXY(i,.5+uv.getX(i)/width,.5+uv.getY(i)/depth);
+  return geometry;
 }
 
 const metal=new T.Color('#494843');

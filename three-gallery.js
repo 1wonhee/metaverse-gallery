@@ -1,10 +1,10 @@
 import * as T from 'three';
-import { EYE_HEIGHT, artworkFrameMargin, collides, courtyardGlazing, length, onSurface, sceneBounds, surfaceAxes, walk, wallParts, wallTextDefaults } from './scene.js';
+import { EYE_HEIGHT, artworkFrameMargin, collides, courtyardGlazing, length, onSurface, roundGalleryBoundary, sceneBounds, surfaceAxes, walk, wallParts, wallTextDefaults } from './scene.js';
                                              
 import {downlights, finishTexture, finishedWall, printShadowTexture, slimFrame, visitorShadowTexture, wallContactStrip, wallContactTexture} from './gallery-finish.js';
 import {cameraObstacle, cameraSweep, makeVisitorAvatar} from './visitor-avatar.js';
 import {loadVisitorModel} from './visitor-model.js';
-import {courtyardGarden,courtyardRoof,courtyardWindows} from './courtyard-garden.js';
+import {courtyardGarden,courtyardRoof,courtyardWindows,roundGalleryFloor} from './courtyard-garden.js';
 
 let publishedPhotoOrigin         =null;
 export function setPublishedPhotoOrigin(origin    ) {
@@ -242,6 +242,7 @@ export function mountGallery(canvas                   , data      , options     
   const roomDepth = bounds.maxZ-bounds.minZ;
   const center = {x:(bounds.maxX+bounds.minX)/2,z:(bounds.maxZ+bounds.minZ)/2};
   const courtyard=data.appearance.openCourtyard?courtyardGlazing(data):null;
+  const round=roundGalleryBoundary(data);
   const glazedWalls=new Set(courtyard?.map(surface=>surface.id));
   const captionFont=getComputedStyle(document.documentElement).getPropertyValue('--gallery-font').trim() || 'system-ui, sans-serif';
   if (!options.editor) {
@@ -255,11 +256,13 @@ export function mountGallery(canvas                   , data      , options     
     ownedTextures.add(white.map);
     ownedTextures.add(floor.map);
   }
-  const physicalFloor = new T.Mesh(new T.PlaneGeometry(roomWidth,roomDepth),floor);
+  const floorGeometry=round?roundGalleryFloor(round,roomWidth,roomDepth,center):new T.PlaneGeometry(roomWidth,roomDepth);
+  const physicalFloor = new T.Mesh(floorGeometry,floor);
   physicalFloor.position.set(center.x,0,center.z);
   physicalFloor.rotation.x = -Math.PI/2;
   world.add(physicalFloor);
-  const roof=courtyard?courtyardRoof(courtyard,roomWidth,roomDepth,center):new T.PlaneGeometry(roomWidth,roomDepth);
+  const roof=courtyard||round?courtyardRoof(courtyard,roomWidth,roomDepth,center,round??undefined):
+    new T.PlaneGeometry(roomWidth,roomDepth);
   const top = new T.Mesh(roof,ceiling);
   top.position.set(center.x,sceneHeight,center.z);
   top.rotation.x = Math.PI/2;

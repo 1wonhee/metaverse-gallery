@@ -60,13 +60,29 @@ export const id = () => crypto.randomUUID();
 export const EYE_HEIGHT = 1.58;
 export const CLEARANCE = 1.85;
 
+export const roundCourtyardSections=['west','north','east','south'];
+export const roundGalleryWalls=roundCourtyardSections.flatMap(side=>[
+  'intro-court-'+side,...Array.from({length:7},(_,index)=>'ring-court-'+side+'-'+(index+1))
+]);
+export const roundCourtyardGlass=Array.from({length:48},(_,index)=>'ring-garden-'+(index+1));
+
+function closedWallRing(scene      ,ids         ) {
+  const byId=new Map(scene.surfaces.map(surface=>[surface.id,surface]));
+  const ring=ids.map(id=>byId.get(id));
+  if (ring.some((side,index)=>!side || side.kind!=='wall' ||
+    side.b.x!==ring[(index+1)%ids.length]?.a.x || side.b.z!==ring[(index+1)%ids.length]?.a.z)) return null;
+  return ring             ;
+}
+
 export function courtyardGlazing(scene      ) {
-  const ring=['north','east','south','west'].flatMap(side=>['corner-garden-'+side,'garden-'+side]);
-  const surfaces=ring.map(id=>scene.surfaces.find(surface=>surface.id===id));
-  if (surfaces.some((surface,index)=>!surface || surface.openings.length ||
-    surface.b.x!==surfaces[(index+1)%ring.length]?.a.x ||
-    surface.b.z!==surfaces[(index+1)%ring.length]?.a.z)) return null;
-  return surfaces             ;
+  const ring=scene.surfaces.some(surface=>surface.id===roundCourtyardGlass[0])?roundCourtyardGlass:
+    ['north','east','south','west'].flatMap(side=>['corner-garden-'+side,'garden-'+side]);
+  const surfaces=closedWallRing(scene,ring);
+  return surfaces?.every(surface=>!surface.openings.length)?surfaces:null;
+}
+
+export function roundGalleryBoundary(scene      ) {
+  return closedWallRing(scene,roundGalleryWalls);
 }
 export const BODY_RADIUS = 0.23;
 export const length = (surface         ) =>
