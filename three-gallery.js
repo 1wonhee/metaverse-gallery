@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { EYE_HEIGHT, artworkFrameMargin, collides, courtyardGlazing, length, onSurface, roundGalleryBoundary, sceneBounds, surfaceAxes, walk, wallParts, wallTextDefaults } from './scene.js';
                                              
-import {downlights, finishTextures, finishedWall, printShadowTexture, reflectCourtyardWindows, slimFrame, visitorShadowTexture, wallContactStrip, wallContactTexture} from './gallery-finish.js';
+import {ceilingPaneling, ceilingTextures, downlights, finishCeilingGeometry, finishTextures, finishedWall, printShadowTexture, reflectCourtyardWindows, slimFrame, visitorShadowTexture, wallContactStrip, wallContactTexture} from './gallery-finish.js';
 import {cameraObstacle, cameraSweep, makeVisitorAvatar} from './visitor-avatar.js';
 import {loadVisitorModel} from './visitor-model.js';
 import {courtyardGarden,courtyardLighting,courtyardRoof,courtyardSun,courtyardWindows,roundGalleryFloor} from './courtyard-garden.js';
@@ -256,9 +256,10 @@ export function mountGallery(canvas                   , data      , options     
   const glazedWalls=new Set(courtyard?.map(surface=>surface.id));
   const captionFont=getComputedStyle(document.documentElement).getPropertyValue('--gallery-font').trim() || 'system-ui, sans-serif';
   if (!options.editor) {
-    const setFinish=(material                       ,isFloor        ,spanX       ,spanY       )=>{
-      const {color,detail}=finishTextures(isFloor);
-      const anisotropy=Math.min(isFloor?8:4,renderer.capabilities.getMaxAnisotropy());
+    const setFinish=(material                       ,textures                                  ,
+      bumpScale       ,spanX=1,spanY=1)=>{
+      const {color,detail}=textures;
+      const anisotropy=Math.min(6,renderer.capabilities.getMaxAnisotropy());
       for (const texture of [color,detail]) {
         texture.repeat.set(spanX,spanY);
         texture.anisotropy=anisotropy;
@@ -267,11 +268,13 @@ export function mountGallery(canvas                   , data      , options     
       material.map=color;
       material.bumpMap=detail;
       material.roughnessMap=detail;
-      material.bumpScale=isFloor ? .013 : .009;
+      material.bumpScale=bumpScale;
       material.roughness=1;
     };
-    setFinish(white,false,1,1);
-    setFinish(floor,true,roomWidth/3.6,roomDepth/3.6);
+    setFinish(white,finishTextures(false),.012);
+    setFinish(floor,finishTextures(true),.013,roomWidth/3.6,roomDepth/3.6);
+    setFinish(ceiling,ceilingTextures(),.010);
+    ceilingPaneling(ceiling,center,courtyard,!!(round&&courtyard),daylight.daylight);
     if (courtyard && round) reflectCourtyardWindows(floor,courtyard,center,daylight.daylight);
     ceiling.emissive.copy(ceiling.color);
     ceiling.emissiveIntensity=courtyard ? T.MathUtils.lerp(.19,.12,daylight.daylight) : .19;
@@ -284,6 +287,7 @@ export function mountGallery(canvas                   , data      , options     
   world.add(physicalFloor);
   const roof=courtyard||round?courtyardRoof(courtyard,roomWidth,roomDepth,center,round??undefined):
     new T.PlaneGeometry(roomWidth,roomDepth);
+  if (!options.editor) finishCeilingGeometry(roof);
   const top = new T.Mesh(roof,ceiling);
   top.castShadow=!!sunlight?.castShadow;
   top.position.set(center.x,sceneHeight,center.z);

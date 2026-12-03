@@ -33,11 +33,13 @@ export function finishedWall(surface        , part                              
     const offset=(part.from+part.to)/2+positions.getX(vertex);
     const elevation=(part.bottom+part.top)/2+positions.getY(vertex);
     const side=normals.getZ(vertex);
-    const value=side ? wallFinish(surface,side,offset-shift,elevation,works,spot) : .89;
+    const u=surface.a.x*.81+surface.a.z*.53+offset;
+    const coat=tileNoise(u*.58,elevation*1.1,23,502)*.016;
+    const value=side ? wallFinish(surface,side,offset-shift,elevation,works,spot)+coat : .89;
     colors.fill(value,vertex*3,vertex*3+3);
     const horizontal=normals.getX(vertex)?positions.getZ(vertex):offset;
     const vertical=normals.getY(vertex)?positions.getZ(vertex):elevation;
-    uv.setXY(vertex,horizontal/.8,vertical/.8);
+    uv.setXY(vertex,(horizontal+surface.a.x*.37+surface.a.z*.61)/.94,vertical/.94);
   }
   geometry.setAttribute('color',new T.BufferAttribute(colors,3));
   return geometry;
@@ -97,7 +99,7 @@ function repeatTexture(pixels           ,size       ,visual        ) {
 }
 
 export function finishTextures(floor        ) {
-  const size=floor?512:256;
+  const size=512;
   const colors=new Uint8Array(size*size*4);
   const relief=new Uint8Array(size*size*4);
   const grid=112;
@@ -111,10 +113,14 @@ export function finishTextures(floor        ) {
       const pores=T.MathUtils.smoothstep(-grit,.56,.97);
       const at=(y*size+x)*4;
       if (!floor) {
-        const trowel=tileNoise(x*17/size+2.7*drift,y*17/size+.8*broad,17,205);
-        const value=249+broad*2+cloud*2+trowel*1.7+grain*1.5-pores*4;
-        colors.set([value,value-.55,value-1.2,255],at);
-        relief.set([142+cloud*11+trowel*13+grit*16+grain*8-pores*39,238+trowel*8+grit*4,255,255],at);
+        const stroke=tileNoise(x*18/size+drift*2.1,y*18/size+broad*1.7,18,205);
+        const comb=tileNoise(x*24/size+cloud*.32,y*24/size+2.2*stroke,24,297);
+        const sand=tileNoise(x*138/size,y*138/size,138,211);
+        const pits=T.MathUtils.smoothstep(-sand,.65,.99);
+        const value=249+broad*2.3+cloud*2.7+stroke*2.3+comb*.9+grain*.9-pores*3.6-pits*4;
+        colors.set([value,value-.65,value-1.35,255],at);
+        relief.set([143+cloud*9+stroke*19+comb*12+grit*13+sand*11-pores*26-pits*28,
+          236+stroke*9+sand*5,255,255],at);
         continue;
       }
 
@@ -142,6 +148,61 @@ export function finishTextures(floor        ) {
     }
   }
   return {color:repeatTexture(colors,size,true),detail:repeatTexture(relief,size,false)};
+}
+
+export function ceilingTextures() {
+  const size=256,color=new Uint8Array(size*size*4),detail=new Uint8Array(size*size*4);
+  for (let y=0;y<size;y++) {
+    for (let x=0;x<size;x++) {
+      const cloud=tileNoise(x*9/size,y*9/size,9,33);
+      const fibre=tileNoise(x*65/size,y*65/size,65,405);
+      const grain=tileNoise(x,y,size,25);
+      const pockets=T.MathUtils.smoothstep(-fibre,.43,.97);
+      const at=(y*size+x)*4;
+      const value=249+2.5*cloud+1.1*grain-8*pockets;
+      color.set([value,value-.5,value-1.4,255],at);
+      detail.set([150+cloud*10+grain*8-pockets*44,239+fibre*9,255,255],at);
+    }
+  }
+  return {color:repeatTexture(color,size,true),detail:repeatTexture(detail,size,false)};
+}
+
+export function finishCeilingGeometry(geometry                 ) {
+  const positions=geometry.getAttribute('position'),uv=geometry.getAttribute('uv');
+  for (let i=0;i<uv.count;i++) uv.setXY(i,positions.getX(i)/1.3,positions.getY(i)/1.3);
+}
+
+export function ceilingPaneling(material                       ,center                    ,
+  opening               ,round        ,daylight       ) {
+  const radius=opening?.reduce((sum,s)=>sum+Math.hypot(s.a.x-center.x,s.a.z-center.z),0)??0;
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.ceilingCenter={value:new T.Vector2(center.x,center.z)};
+    shader.uniforms.ceilingDetails={value:new T.Vector4(opening?.length?radius/opening.length:0,round?1:0,daylight,0)};
+    shader.vertexShader='varying vec2 galleryCeilingPoint;\n'+shader.vertexShader.replace('#include <worldpos_vertex>',
+      '#include <worldpos_vertex>\n galleryCeilingPoint=(modelMatrix*vec4(transformed,1.0)).xz;');
+    shader.fragmentShader=`
+      varying vec2 galleryCeilingPoint;
+      uniform vec2 ceilingCenter;
+      uniform vec4 ceilingDetails;
+    `+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      {
+        vec2 p=galleryCeilingPoint-ceilingCenter;
+        float r=max(length(p),.00001);
+        float inner=ceilingDetails.x;
+        vec2 grid=ceilingDetails.y>.5
+          ? vec2(atan(p.y,p.x)*15.2788745,(r-inner-.85)/2.15)
+          : vec2(p.x/1.8,p.y/2.45);
+        vec2 joint=abs(fract(grid+.5)-.5);
+        vec2 feather=clamp(fwidth(grid),vec2(.001),vec2(.06));
+        vec2 grooves=1.0-smoothstep(vec2(.002),vec2(.007)+feather,joint);
+        vec2 contrast=1.0-smoothstep(vec2(.008),vec2(.09),feather);
+        float seam=max(grooves.x*contrast.x,grooves.y*contrast.y);
+        float edgeLight=inner>.0?(1.0-smoothstep(.0,3.2,abs(r-inner)))*ceilingDetails.z:0.0;
+        outgoingLight=outgoingLight*(1.0-.17*seam)+vec3(.060,.064,.072)*edgeLight*(1.0-.70*seam);
+      }
+      #include <opaque_fragment>
+    `);
+  };
 }
 
 export function brushedMetal() {
