@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { EYE_HEIGHT, collides, length, onSurface, sceneBounds, surfaceAxes, walk, wallParts } from './scene.js';
+import { EYE_HEIGHT, artworkFrameMargin, collides, length, onSurface, sceneBounds, surfaceAxes, walk, wallParts } from './scene.js';
                                              
 import {downlights, finishTexture, finishedWall, printShadowTexture, slimFrame, visitorShadowTexture, wallContactStrip, wallContactTexture} from './gallery-finish.js';
 import {cameraObstacle, cameraSweep, makeVisitorAvatar} from './visitor-avatar.js';
@@ -40,6 +40,33 @@ export function photoUrl(assetId        , variant = 'display') {
                          
   
                                          
+
+function artistIntroTexture(intro                                                ,font       ,wallColor       ) {
+  const sheet=document.createElement('canvas');
+  sheet.width=1024;
+  const ctx=sheet.getContext('2d') ;
+  const textFont='400 38px '+font;
+  ctx.font=textFont;
+  const lines         =[];
+  for (const paragraph of intro.text.trim().split(/\n+/).filter(Boolean)) {
+    let line='';
+    for (const char of paragraph.trim()) {
+      if (line && ctx.measureText(line+char).width>910) {lines.push(line.trimEnd());line='';}
+      if (line || char!==' ') line+=char;
+    }
+    if (line) lines.push(line.trimEnd());
+  }
+  sheet.height=lines.length?170+lines.length*54:112;
+  const color=new T.Color(wallColor);
+  ctx.fillStyle=(color.r*.2126+color.g*.7152+color.b*.0722)>.24?'#2d2b27':'#f3f1ed';
+  ctx.font='650 78px '+font;
+  ctx.fillText(intro.artist.trim(),48,85,910);
+  ctx.font=textFont;
+  lines.forEach((line,index)=>ctx.fillText(line,48,160+index*54,910));
+  const texture=new T.CanvasTexture(sheet);
+  texture.colorSpace=T.SRGBColorSpace;
+  return texture;
+}
 const touchOffsets=[0,-.5,.5,-1,1];
 const captionTouchSamples=touchOffsets.flatMap(dx=>touchOffsets.map(dy=>({dx,dy})))
   .filter(({dx,dy})=>dx*dx+dy*dy>0 && dx*dx+dy*dy<=1)
@@ -173,7 +200,7 @@ export function mountGallery(canvas                   , data      , options     
   const floor = new T.MeshStandardMaterial({color:data.appearance.floor,roughness:options.editor?.93:.83});
   const ceiling = new T.MeshStandardMaterial({color:data.appearance.ceiling, roughness:0.92});
   const frame = new T.MeshStandardMaterial({color:options.editor?0x242623:0x383733,roughness:options.editor?.77:.87});
-  const frameEdge = options.editor ? .028 : .013;
+  const frameEdge = .013;
 
   const roomWidth = bounds.maxX-bounds.minX;
   const roomDepth = bounds.maxZ-bounds.minZ;
@@ -226,6 +253,19 @@ export function mountGallery(canvas                   , data      , options     
     const {tangent,distance} = surfaceAxes(surface);
     const rotation = -Math.atan2(tangent.z,tangent.x);
     const works=data.placements.filter(p=>p.surfaceId===surface.id);
+    if (surface.intro && (surface.intro.artist.trim() || surface.intro.text.trim())) {
+      const map=artistIntroTexture(surface.intro,captionFont,data.appearance.wall);
+      ownedTextures.add(map);
+      const width=Math.min(1.78,distance*.82,surface.height*.72*map.image.width/map.image.height);
+      const height=width*map.image.height/map.image.width;
+      const titleWall=new T.Mesh(new T.PlaneGeometry(width,height),new T.MeshBasicMaterial({map,
+        transparent:true,depthWrite:false,toneMapped:false}));
+      const center=onSurface(surface,distance/2,surface.thickness/2+.012);
+      titleWall.position.set(center.x,surface.height*.56,center.z);
+      titleWall.rotation.y=rotation;
+      titleWall.raycast=()=>{};
+      world.add(titleWall);
+    }
     for (const part of wallParts(surface)) {
       const width = part.to-part.from;
       const height = part.top-part.bottom;
@@ -293,7 +333,7 @@ export function mountGallery(canvas                   , data      , options     
     const printDepth=options.editor?.035:p.frame ? .008+frameDepth-.004 : .012;
     const pt = onSurface(surface,p.offset,p.side*(depth+printDepth));
     const height = p.width*art.pixelHeight/art.pixelWidth;
-    const frameMargin=p.frame && !options.editor ? frameEdge+Math.min(.002,p.width*.08,height*.08) : 0;
+    const frameMargin=p.frame ? artworkFrameMargin(p.width,height) : 0;
     const picture = new T.Mesh(new T.PlaneGeometry(p.width,height),new T.MeshBasicMaterial({color:0xffffff, toneMapped:false}));
     picture.position.set(pt.x,p.height,pt.z);
     picture.rotation.y = rotation;
@@ -317,7 +357,7 @@ export function mountGallery(canvas                   , data      , options     
     }
     if (p.frame) {
       const fpt = onSurface(surface,p.offset,p.side*(depth+(options.editor?.014:.008)));
-      const geometry=options.editor ? new T.BoxGeometry(p.width+2*frameEdge,height+2*frameEdge,.035) :
+      const geometry=options.editor ? new T.BoxGeometry(p.width+2*frameMargin,height+2*frameMargin,.035) :
         slimFrame(p.width,height,frameEdge,frameDepth);
       const moulding = new T.Mesh(geometry,frame);
       moulding.position.set(fpt.x,p.height,fpt.z);

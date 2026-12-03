@@ -8,6 +8,7 @@
                  
                     
                       
+                                      
   
                    
              
@@ -129,6 +130,10 @@ export function sceneBounds(scene       , margin = 1.5) {
   };
 }
 
+export function artworkFrameMargin(width       ,height       ) {
+  return .013+Math.min(.002,width*.08,height*.08);
+}
+
 export function placementError(placement           , surface         , art     ) {
   const halfW = placement.width / 2 + (placement.frame ? 0.028 : 0);
   const halfH = placement.width * art.pixelHeight / art.pixelWidth / 2 + (placement.frame ? 0.028 : 0);
@@ -172,6 +177,9 @@ export function validate(value         , forPublish = false)                {
         !finite(length(s), 0.3, 60) || !finite(s.height, 1, 12) || !finite(s.thickness, 0.04, 1) ||
         !Array.isArray(s.openings) || s.openings.length > 16 || !unique(s.openings) ||
         (s.kind === 'partition' && s.openings.length)) return '벽 또는 파티션의 치수를 확인하세요.';
+      if (s.intro!==undefined && (!s.intro || !str(s.intro.artist,120) || !str(s.intro.text,220))) {
+        return '벽면 작가명과 서문을 확인하세요.';
+      }
       let edge = 0;
       for (const o of [...s.openings].sort((a,b) => a.offset - b.offset)) {
         if (!validId(o.id) || !finite(o.offset, 0, length(s)) || !finite(o.width, 0.55, 12) ||
