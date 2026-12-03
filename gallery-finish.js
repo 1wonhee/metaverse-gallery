@@ -16,7 +16,7 @@ export function wallFinish(surface        , side       , offset       , height  
     const y=(height-work.height-Math.min(.48,work.width*.26))/rise;
     wash=Math.max(wash,Math.exp(-(x*x+y*y)/2));
   }
-  return base-contact-ceilingContact+wash*Math.min(.21,spot*.02);
+  return base-contact-ceilingContact+wash*Math.min(.16,spot*.017);
 }
 
 export function finishedWall(surface        , part                                                 ,

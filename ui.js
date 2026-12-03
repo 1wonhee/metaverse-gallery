@@ -1,5 +1,6 @@
 import {createElement as h, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-                                                      
+                                                             
+import {collides,length,onSurface} from './scene.js';
 import {mountGallery,photoUrl} from './three-gallery.js';
 import {visitorRooms} from './visitor-rooms.js';
 import {browserFullscreen} from './browser-fullscreen.js';
@@ -85,8 +86,12 @@ function WorkDialog({art,index,total,onStep,onClose,listOrigin,photoOnly=false}
   const picture=useRef                     (null);
   const [zoomed,setZoomed]=useState(false);
   const zoomCenter=useRef({x:.5,y:.5});
-  const pan=useRef                                                           (null);
-  const swipe = useRef                                    (null);
+  const factor=useRef(1);
+  const fingers=useRef(new Map                            ());
+  const pinch=useRef                                                       (null);
+  const gesture=useRef                                                           (null);
+  const lastTap=useRef                                      (null);
+  const usedPinch=useRef(false);
   const canBrowse=!photoOnly && total>1 && index>=0;
   useEffect(() => {
     const dialog = ref.current;
@@ -102,52 +107,95 @@ function WorkDialog({art,index,total,onStep,onClose,listOrigin,photoOnly=false}
     if (detail.current) detail.current.scrollTop=0;
     if (copy.current) copy.current.scrollTop=0;
   },[index]);
+  const setScale=(next       ,at                                         )=>{
+    const stage=picture.current;
+    const image=stage?.querySelector('img');
+    if (!stage || !image) return;
+    const bounds=stage.getBoundingClientRect(), photo=image.getBoundingClientRect();
+    const x=at?.x??bounds.left+bounds.width/2, y=at?.y??bounds.top+bounds.height/2;
+    const clamp=(n       )=>Math.min(1,Math.max(0,n));
+    const u=clamp(at?.u??(x-photo.left)/photo.width);
+    const v=clamp(at?.v??(y-photo.top)/photo.height);
+    factor.current=Math.max(1,Math.min(4,next));
+    const enlarged=factor.current>1.01;
+    stage.classList.toggle('is-zoomed',enlarged);
+    setZoomed(enlarged);
+    const fit=Math.min(stage.clientWidth/art.pixelWidth,stage.clientHeight/art.pixelHeight)*factor.current;
+    stage.style.setProperty('--zoom-width',Math.round(art.pixelWidth*fit)+'px');
+    stage.style.setProperty('--zoom-height',Math.round(art.pixelHeight*fit)+'px');
+    const resized=image.getBoundingClientRect();
+    stage.scrollTo(enlarged?stage.scrollLeft+resized.left+u*resized.width-x:0,
+      enlarged?stage.scrollTop+resized.top+v*resized.height-y:0);
+  };
   useLayoutEffect(()=>{
     const stage=picture.current;
     if (!stage) return;
-    pan.current=null;
-    swipe.current=null;
-    if (!zoomed) {
-      zoomCenter.current={x:.5,y:.5};
-      stage.scrollTo(0,0);
-      return;
-    }
-    const fit=()=>{
-      const scale=2*Math.min(stage.clientWidth/art.pixelWidth,stage.clientHeight/art.pixelHeight);
-      stage.style.setProperty('--zoom-width',Math.round(art.pixelWidth*scale)+'px');
-      stage.style.setProperty('--zoom-height',Math.round(art.pixelHeight*scale)+'px');
-      stage.scrollTo(zoomCenter.current.x*stage.scrollWidth-stage.clientWidth/2,
-        zoomCenter.current.y*stage.scrollHeight-stage.clientHeight/2);
-    };
-    fit();
-    const observer=new ResizeObserver(fit);
+    const observer=new ResizeObserver(()=>{
+      setScale(factor.current,{x:stage.getBoundingClientRect().left+stage.clientWidth/2,
+        y:stage.getBoundingClientRect().top+stage.clientHeight/2,u:zoomCenter.current.x,v:zoomCenter.current.y});
+    });
     observer.observe(stage);
     return ()=>observer.disconnect();
-  },[zoomed,index,art.pixelWidth,art.pixelHeight]);
+  },[index,art.pixelWidth,art.pixelHeight]);
   const browse=(step     )=>{
     if (index+step<0 || index+step>=total) return;
-    setZoomed(false);
+    setScale(1);
+    lastTap.current=null;
     onStep(step);
   };
-  const swipeStart=(event             )=>{
-    if (zoomed) {
-      const stage=picture.current;
-      if (event.pointerType==='mouse' && event.button===0 && stage) {
-        stage.setPointerCapture(event.pointerId);
-        pan.current={id:event.pointerId,x:event.clientX,y:event.clientY,left:stage.scrollLeft,top:stage.scrollTop};
-      }
+  const pair=()=>{
+    const [a,b]=fingers.current.values();
+    return a && b ? {x:(a.x+b.x)/2,y:(a.y+b.y)/2,distance:Math.hypot(a.x-b.x,a.y-b.y)} : null;
+  };
+  const startGesture=(event             )=>{
+    const stage=picture.current, image=stage?.querySelector('img');
+    if (!stage || !image || !(event.target instanceof HTMLImageElement) || event.button!==0 || fingers.current.size>=2) return;
+    stage.setPointerCapture(event.pointerId);
+    fingers.current.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    if (fingers.current.size===1) {
+      usedPinch.current=false;
+      gesture.current={id:event.pointerId,x:event.clientX,y:event.clientY,left:stage.scrollLeft,top:stage.scrollTop};
+    }
+    const points=pair();
+    if (points) {
+      const rect=image.getBoundingClientRect();
+      pinch.current={distance:Math.max(1,points.distance),scale:factor.current,
+        u:(points.x-rect.left)/rect.width,v:(points.y-rect.top)/rect.height};
+      usedPinch.current=true;
+      lastTap.current=null;
+    }
+  };
+  const moveGesture=(event             )=>{
+    if (!fingers.current.has(event.pointerId)) return;
+    fingers.current.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    const points=pair(), initial=pinch.current;
+    if (points && initial) {
+      setScale(initial.scale*points.distance/initial.distance,{x:points.x,y:points.y,u:initial.u,v:initial.v});
       return;
     }
-    if (!canBrowse || event.pointerType!=='touch') return;
-    swipe.current=event.isPrimary?{id:event.pointerId,x:event.clientX,y:event.clientY}:null;
+    const stage=picture.current, start=gesture.current;
+    if (stage && start?.id===event.pointerId && factor.current>1.01) {
+      stage.scrollTo(start.left+start.x-event.clientX,start.top+start.y-event.clientY);
+    }
   };
-  const swipeEnd=(event             )=>{
-    if (pan.current?.id===event.pointerId) pan.current=null;
-    const start=swipe.current;
-    swipe.current=null;
-    if (zoomed || !start || event.pointerId!==start.id) return;
-    const dx=event.clientX-start.x, dy=event.clientY-start.y;
-    if (Math.abs(dx)>=48 && Math.abs(dx)>Math.abs(dy)*1.5) browse(dx<0?1:-1);
+  const endGesture=(event             ,cancelled=false)=>{
+    if (!fingers.current.delete(event.pointerId)) return;
+    const start=gesture.current;
+    pinch.current=null;
+    gesture.current=null;
+    const [remaining]=fingers.current.entries();
+    const stage=picture.current;
+    if (remaining && stage) gesture.current={id:remaining[0],...remaining[1],left:stage.scrollLeft,top:stage.scrollTop};
+    if (cancelled || usedPinch.current || start?.id!==event.pointerId || event.pointerType!=='touch') return;
+    const x=event.clientX, y=event.clientY;
+    const dx=x-start.x, dy=y-start.y;
+    if (!zoomed && canBrowse && Math.abs(dx)>=48 && Math.abs(dx)>Math.abs(dy)*1.5) browse(dx<0?1:-1);
+    if (Math.hypot(dx,dy)>10) {lastTap.current=null;return;}
+    const prior=lastTap.current, time=performance.now();
+    if (prior && time-prior.time<320 && Math.hypot(x-prior.x,y-prior.y)<30) {
+      setScale(zoomed?1:2,{x,y});
+      lastTap.current=null;
+    } else lastTap.current={x,y,time};
   };
   return h('dialog',{ref,className:photoOnly?'work-dialog photo-only':'work-dialog',
     onCancel:(event      )=>{event.preventDefault();onClose();},
@@ -163,7 +211,7 @@ function WorkDialog({art,index,total,onStep,onClose,listOrigin,photoOnly=false}
     h('header',{className:'work-toolbar'},
       h('button',{type:'button',className:'work-zoom','aria-label':'사진 2배 확대','aria-pressed':zoomed,
         'aria-controls':'work-image-view',title:zoomed?'맞춰 보기':'2배 확대',
-        onClick:()=>setZoomed(value=>!value)},h(ViewerIcon,{name:zoomed?'zoomOut':'zoomIn'})),
+        onClick:()=>setScale(zoomed?1:2)},h(ViewerIcon,{name:zoomed?'zoomOut':'zoomIn'})),
       canBrowse && h('nav',{className:'work-navigation','aria-label':'작품 이동'},
         h('button',{type:'button','aria-label':'이전 작품','aria-disabled':index===0,onClick:()=>browse(-1)},
           h(ViewerIcon,{name:'previous'})),
@@ -178,20 +226,20 @@ function WorkDialog({art,index,total,onStep,onClose,listOrigin,photoOnly=false}
           role:zoomed?'region':undefined,'aria-label':zoomed?'확대한 사진':undefined,tabIndex:zoomed?0:undefined,
           onScroll:()=>{
             const stage=picture.current;
-            if (!zoomed || !stage?.scrollWidth || !stage.scrollHeight) return;
-            zoomCenter.current={x:(stage.scrollLeft+stage.clientWidth/2)/stage.scrollWidth,
-              y:(stage.scrollTop+stage.clientHeight/2)/stage.scrollHeight};
+            const image=stage?.querySelector('img');
+            if (factor.current<=1.01 || !stage || !image) return;
+            const bounds=stage.getBoundingClientRect(), rect=image.getBoundingClientRect();
+            zoomCenter.current={x:(bounds.left+bounds.width/2-rect.left)/rect.width,
+              y:(bounds.top+bounds.height/2-rect.top)/rect.height};
           },
-          onPointerDown:swipeStart,onPointerUp:swipeEnd,
-          onPointerMove:(event             )=>{
-            const stage=picture.current;
-            const origin=pan.current;
-            if (!zoomed || !stage || !origin || origin.id!==event.pointerId) return;
-            stage.scrollLeft=origin.left+origin.x-event.clientX;
-            stage.scrollTop=origin.top+origin.y-event.clientY;
+          onDoubleClick:(event           )=>{
+            if (event.target instanceof HTMLImageElement && !matchMedia('(pointer:coarse)').matches) {
+              setScale(zoomed?1:2,{x:event.clientX,y:event.clientY});
+            }
           },
-          onLostPointerCapture:()=>{pan.current=null;},
-          onPointerCancel:()=>{pan.current=null;swipe.current=null;}},h(WorkImage,{key:art.assetId,art}))),
+          onPointerDown:startGesture,onPointerMove:moveGesture,onPointerUp:endGesture,
+          onLostPointerCapture:(event             )=>endGesture(event,true),
+          onPointerCancel:(event             )=>endGesture(event,true)},h(WorkImage,{key:art.assetId,art}))),
       !photoOnly && h('div',{className:'work-copy',ref:copy},
         h('h2',{id:'work-title'},art.title),
         art.artist && h('p',{className:'work-artist'},art.artist),
@@ -222,13 +270,14 @@ function CaptionDialog({art,onClose}                           ) {
                                            
                                                        
 
-export function Viewport({scene,started,setStarted,artOpen,onArt,onPhoto,editor=false,onFailure,navigation,overlay,openingPlacement,openingImage}  
+export function Viewport({scene,started,setStarted,artOpen,onArt,onPhoto,editor=false,onFailure,navigation,overlay,openingPlacement,openingImage,tourEnd}  
                                                                                 
                                                                                              
                                               
                                                                       
                            
                                                         
+                 
  ) {
   const canvas = useRef                        (null);
   const gallery = useRef                                      (null);
@@ -242,6 +291,7 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,onPhoto,editor=
   const [thirdPerson,setThirdPerson]=useState(!editor);
   const [stick,setStick]=useState({x:0,y:0});
   const [nearby,setNearby]=useState               (null);
+  const [nearTourEnd,setNearTourEnd]=useState(false);
   const stickPointer=useRef                                            (null);
   const joystickTaught=useRef(false);
   const [joystickHint,setJoystickHint]=useState(false);
@@ -259,7 +309,7 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,onPhoto,editor=
   useEffect(() => {
     try {
       if (!canvas.current) return;
-      gallery.current=mountGallery(canvas.current,scene,{editor,openingPlacement,openingImage,
+      gallery.current=mountGallery(canvas.current,scene,{editor,openingPlacement,openingImage,tourEnd,onTourEnd:setNearTourEnd,
         onArt:(art,key)=>handlers.current.onArt(art,key),onPhoto:(art,key)=>handlers.current.onPhoto?.(art,key),
         onNearby:editor?undefined:(art,placementId)=>setNearby(art?{art,placementId}:null),
         onPhotoAnchor:editor?undefined:anchor=>{
@@ -286,7 +336,7 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,onPhoto,editor=
       gallery.current?.dispose();
       gallery.current=null;
     };
-  },[scene,editor,navigation,openingPlacement,openingImage]);
+  },[scene,editor,navigation,openingPlacement,openingImage,tourEnd]);
   useEffect(()=>gallery.current?.enable(started),[started]);
   useEffect(()=>gallery.current?.pause(!!artOpen),[artOpen]);
   useEffect(()=>gallery.current?.setThirdPerson(thirdPerson),[thirdPerson]);
@@ -361,6 +411,8 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,onPhoto,editor=
       !failed && started && !artOpen && nearby && h('button',{type:'button',className:'nearby-work-button','aria-haspopup':'dialog',
         'aria-label':nearby.art.title+' 크게 보기',onClick:()=>gallery.current?.openNearbyPhoto(nearby.placementId)},
         '크게 보기',h(ViewerIcon,{name:'expand'}))),
+    started && !failed && !artOpen && !nearby && nearTourEnd && h('button',{type:'button',className:'tour-end',
+      onClick:()=>setStarted(false)},'관람 마치기'),
     (contextLost || textureError) && h('span',{role:'status',className:'texture-note'},
       contextLost?'3D 화면을 복구하는 중입니다.':'일부 작품 이미지를 불러오지 못했습니다.'),
     overlay
@@ -422,6 +474,14 @@ export function Viewer({scene,kind,onBack,showStudio=true}
   const navigation=useRef                 (null);
   const exhibitionTitle='사라지는 것들';
   const isNamedExhibition=[exhibitionTitle,`《${exhibitionTitle}》`].includes(scene.title.trim());
+  const tourEnd=useMemo(()=>{
+    if (showStudio || !isNamedExhibition) return;
+    const last=scene.placements.at(-1);
+    const wall=last && scene.surfaces.find(surface=>surface.id===last.surfaceId);
+    if (!last || !wall || length(wall)-last.offset<3.5) return;
+    const point=onSurface(wall,last.offset+2.75,last.side*(wall.thickness/2+1.35));
+    return collides(point,scene.surfaces)?undefined:point;
+  },[scene,showStudio,isNamedExhibition]);
   const firstPlacement=isNamedExhibition || !showStudio?scene.placements[0]:undefined;
   const firstArtwork=scene.artworks.find(art=>art.id===firstPlacement?.artId);
   const openingAsset=firstArtwork?.assetId;
@@ -677,7 +737,7 @@ export function Viewer({scene,kind,onBack,showStudio=true}
   return h('div',{ref:viewer,className:'viewer is-walking'},
     h('main',{'aria-label':scene.title+' 3D 관람'},
       h(Viewport,{scene,started,setStarted:start,artOpen:!!detail||!!sidePanel||fullscreenNotice||moving,
-        openingPlacement:firstPlacement?.id,openingImage:openingImage.current,
+        openingPlacement:firstPlacement?.id,openingImage:openingImage.current,tourEnd,
         onArt:(art    ,placementId       )=>{
           listOrigin.current=null;
           openWork(art,placementId,'caption');

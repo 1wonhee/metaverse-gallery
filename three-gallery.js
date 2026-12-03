@@ -22,6 +22,8 @@ export function photoUrl(assetId        , variant = 'display') {
                                               
                                                     
                                                                          
+                               
+                                  
                                 
                                       
                           
@@ -160,8 +162,8 @@ export function mountGallery(canvas                   , data      , options     
   const white = new T.MeshStandardMaterial({color:data.appearance.wall,roughness:.94,vertexColors:!options.editor});
   const floor = new T.MeshStandardMaterial({color:data.appearance.floor,roughness:options.editor?.93:.83});
   const ceiling = new T.MeshStandardMaterial({color:data.appearance.ceiling, roughness:0.92});
-  const frame = new T.MeshStandardMaterial({color:options.editor?0x242623:0x30302d,roughness:options.editor?.77:.72});
-  const frameEdge = options.editor ? .028 : .015;
+  const frame = new T.MeshStandardMaterial({color:options.editor?0x242623:0x383733,roughness:options.editor?.77:.87});
+  const frameEdge = options.editor ? .028 : .013;
 
   const roomWidth = bounds.maxX-bounds.minX;
   const roomDepth = bounds.maxZ-bounds.minZ;
@@ -268,7 +270,7 @@ export function mountGallery(canvas                   , data      , options     
   const lightCandidates = [];
   const printShadow = !options.editor && data.placements.length ?
     new T.MeshBasicMaterial({color:0x3d352d,map:printShadowTexture(),transparent:true,
-      opacity:.27,depthWrite:false,toneMapped:false}) : null;
+      opacity:.19,depthWrite:false,toneMapped:false}) : null;
   if (printShadow?.map) ownedTextures.add(printShadow.map);
   for (const p of data.placements) {
     const surface = data.surfaces.find(s => s.id === p.surfaceId);
@@ -277,7 +279,7 @@ export function mountGallery(canvas                   , data      , options     
     const {tangent} = surfaceAxes(surface);
     const rotation = -Math.atan2(tangent.z,tangent.x)+(p.side===-1?Math.PI:0);
     const depth = surface.thickness/2;
-    const frameDepth=T.MathUtils.clamp(p.width*.017,.018,.032);
+    const frameDepth=T.MathUtils.clamp(p.width*.014,.017,.027);
     const printDepth=options.editor?.035:p.frame ? .008+frameDepth-.004 : .012;
     const pt = onSurface(surface,p.offset,p.side*(depth+printDepth));
     const height = p.width*art.pixelHeight/art.pixelWidth;
@@ -290,8 +292,8 @@ export function mountGallery(canvas                   , data      , options     
     picture.material.color.set(far.color);
     world.add(picture);
     visibleArtwork.push(picture);
-    const shadowRadius=p.frame?.17:.10;
-    const shadowOffset=.035;
+    const shadowRadius=p.frame?.135:.10;
+    const shadowOffset=.025;
     if (printShadow && wallParts(surface).some(part=>
       p.offset-p.width/2-shadowRadius>=part.from && p.offset+p.width/2+shadowRadius<=part.to &&
       p.height-shadowOffset-height/2-shadowRadius>=part.bottom &&
@@ -539,8 +541,9 @@ export function mountGallery(canvas                   , data      , options     
     },undefined,()=>{if (!disposed && textures.get(key)===slot && variant==='texture') options.onTextureError();});
   }
   function updateResources(now       ) {
-    if (now-lastUpdate < 330) return;
+    if (now-lastUpdate < 200) return;
     lastUpdate = now;
+    camera.updateMatrixWorld();
     const dist = (o                    ) => Math.hypot(position.x-o.x,position.z-o.z);
     const nearby = [...visibleArtwork].sort((a,b) => dist(a.position)-dist(b.position))
       .filter(pic => dist(pic.position) < 12).slice(0,textureLimit);
@@ -549,10 +552,21 @@ export function mountGallery(canvas                   , data      , options     
     for (const pic of nearby) {
       const {assetId}=pic.userData.art;
       wanted.set('texture:'+assetId,{assetId,variant:'texture'});
-      if (options.editor || !textures.get('texture:'+assetId)?.map || detailDistances.has(assetId)) continue;
+      if (options.editor || !textures.get('texture:'+assetId)?.map) continue;
       const retained=textures.has('display:'+assetId);
       const distance=dist(pic.position);
-      if (distance<(retained?5.8:4.8)) detailDistances.set(assetId,distance-(retained?.45:0));
+      if (distance>(retained?8.8:8)) continue;
+      projection.copy(pic.position).project(camera);
+      const center=Math.hypot(projection.x,projection.y);
+      let visible=false;
+      if (Math.abs(projection.z)<1 && center<1.08) {
+        direction.subVectors(pic.position,camera.position).normalize();
+        ray.set(camera.position,direction);
+        visible=ray.intersectObjects(world.children,false).find(hit=>hit.object instanceof T.Mesh)?.object===pic;
+      }
+      if (!visible && (!retained || distance>5.8)) continue;
+      const score=visible ? center*2.8+distance*.24-(retained?.4:0) : 12;
+      detailDistances.set(assetId,Math.min(score,detailDistances.get(assetId)??Infinity));
     }
     const detail=[...detailDistances].sort((a,b)=>a[1]-b[1]).slice(0,touch.matches?1:2);
     for (const [assetId] of detail) {
@@ -746,6 +760,7 @@ export function mountGallery(canvas                   , data      , options     
   window.addEventListener('blur',resetInput);
   let previous                 ;
   let fpsStamp=0;
+  let nearTourEnd=false;
   function renderFrame(now       ) {
     const dt=Math.min((now-(previous??now))/1000,0.045);
     previous=now;
@@ -771,6 +786,13 @@ export function mountGallery(canvas                   , data      , options     
         (model??fallback)?.step(dt,distance);
       }
       putCamera(dt);
+      if (options.tourEnd) {
+        const near=Math.hypot(position.x-options.tourEnd.x,position.z-options.tourEnd.z)<(nearTourEnd?1.35:1.1);
+        if (near!==nearTourEnd) {
+          nearTourEnd=near;
+          options.onTourEnd?.(near);
+        }
+      }
     }
     if (!active && now-fpsStamp < 110) return;
     fpsStamp=now;
