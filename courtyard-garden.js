@@ -2,7 +2,7 @@ import * as T from 'three';
 import {mergeGeometries} from './vendor/utils/BufferGeometryUtils.js';
 import {DEFAULT_COURTYARD_TIME,onSurface,surfaceAxes} from './scene.js';
                                               
-import {brushedMetal} from './gallery-finish.js';
+import {brushedMetal,honedStone} from './gallery-finish.js';
 
 function outline(shape       ,points            ) {
   shape.moveTo(points[0].x,points[0].y);
@@ -26,6 +26,24 @@ export function roundGalleryFloor(boundary          ,width       ,depth       ,c
   const uv=geometry.getAttribute('uv');
   for (let i=0;i<uv.count;i++) uv.setXY(i,.5+uv.getX(i)/width,.5+uv.getY(i)/depth);
   return geometry;
+}
+
+function beveledSection(width       ,height       ,depth       ,edge       ,worldUV=false) {
+  const x=width/2-edge,y=height/2-edge;
+  const path=outline(new T.Shape(),[new T.Vector2(-x,-y),new T.Vector2(x,-y),
+    new T.Vector2(x,y),new T.Vector2(-x,y)]);
+  const section=new T.ExtrudeGeometry(path,{depth:depth-2*edge,bevelThickness:edge,
+    bevelSize:edge,bevelSegments:2,steps:1});
+  section.translate(0,0,edge-depth/2);
+  if (worldUV) {
+    const positions=section.getAttribute('position'),normals=section.getAttribute('normal'),uv=section.getAttribute('uv');
+    for (let i=0;i<uv.count;i++) {
+      const across=Math.abs(normals.getX(i))>.7?positions.getZ(i):positions.getX(i);
+      const along=Math.abs(normals.getY(i))>.7?positions.getZ(i):positions.getY(i);
+      uv.setXY(i,across*2.2,along*2.2);
+    }
+  }
+  return section;
 }
 
 export function courtyardLighting(time=DEFAULT_COURTYARD_TIME) {
@@ -73,7 +91,11 @@ export function courtyardWindows(ring          ,light                  ) {
   const frame=new T.MeshStandardMaterial({color:'#5c5d58',metalness:.46,roughness:.79,
     roughnessMap:brush,bumpMap:brush,bumpScale:.0018});
   frame.addEventListener('dispose',()=>brush.dispose());
-  const stone=new T.MeshStandardMaterial({color:'#b6ad9d',roughness:.86});
+  const stoneMaps=honedStone();
+  const stone=new T.MeshStandardMaterial({color:'#c6bbab',roughness:1,map:stoneMaps.color,
+    roughnessMap:stoneMaps.detail,bumpMap:stoneMaps.detail,bumpScale:.013});
+  stone.addEventListener('dispose',()=>{stoneMaps.color.dispose();stoneMaps.detail.dispose();});
+  const gasket=new T.MeshStandardMaterial({color:'#30312d',roughness:.91});
   const glass=new T.ShaderMaterial({
     side:T.DoubleSide,transparent:true,depthWrite:false,
     uniforms:{skyBrightness:{value:.24+.76*light.daylight}},
@@ -129,25 +151,36 @@ export function courtyardWindows(ring          ,light                  ) {
         #include <colorspace_fragment>
       }`
   });
-  const frames                   =[],sills                   =[],panes                   =[],patches                   =[];
+  const frames                   =[],sills                   =[],seals                   =[],
+    panes                   =[],patches                   =[];
   const travel=new T.Vector2(-light.bearing.x,-light.bearing.z).normalize();
   for (const surface of ring) {
     const {tangent,normal,distance}=surfaceAxes(surface);
     const rotation=-Math.atan2(tangent.z,tangent.x);
     const toWorld=(geometry                 )=>geometry.rotateY(rotation).translate(surface.a.x,0,surface.a.z);
-    const box=(width       ,height       ,depth       ,x       ,y       )=>
-      toWorld(new T.BoxGeometry(width,height,depth).translate(x,y,0));
-    const base=.134,top=.067,viewHeight=surface.height-base-top;
+    const section=(width       ,height       ,depth       ,edge       ,x       ,y       ,stone=false)=>
+      toWorld(beveledSection(width,height,depth,edge,stone).translate(x,y,0));
+    const seal=(width       ,height       ,depth       ,x       ,y       ,z=0)=>
+      toWorld(new T.BoxGeometry(width,height,depth).translate(x,y,z));
+    const base=.145,top=.074,viewHeight=surface.height-base-top;
     const count=Math.max(1,Math.ceil(distance/2.15));
     const bay=distance/count;
-    sills.push(box(distance+.015,base,surface.thickness+.07,distance/2,base/2));
-    frames.push(box(distance+.012,top,surface.thickness,distance/2,surface.height-top/2));
+    const sillDepth=surface.thickness+.13;
+    sills.push(section(distance+.022,base-.028,sillDepth-.028,.004,distance/2,(base-.028)/2,true));
+    sills.push(section(distance+.026,.032,sillDepth,.006,distance/2,base-.016,true));
+    frames.push(section(distance+.018,top,surface.thickness,.004,distance/2,surface.height-top/2));
+    frames.push(section(distance+.018,.022,.081,.003,distance/2,base+.011));
+    seals.push(seal(distance,.011,.024,distance/2,base+.025));
+    seals.push(seal(distance,.010,.024,distance/2,surface.height-top-.004));
     const incidence=Math.max(0,-normal.x*travel.x-normal.z*travel.y);
     const brightness=T.MathUtils.smoothstep(incidence,.06,.95)*light.direct;
     const reach=1.65+1.75*brightness;
     const skew=(tangent.x*travel.x+tangent.z*travel.y)*1.48*brightness;
     for (let i=0;i<count;i++) {
-      frames.push(box(i===0 ? .046 : .056,viewHeight,.087,i*bay,base+viewHeight/2));
+      const mullion=i===0 ? .047 : .056;
+      frames.push(section(mullion,viewHeight,.096,.004,i*bay,base+viewHeight/2));
+      seals.push(seal(.011,viewHeight,.029,i*bay+mullion/2+.003,base+viewHeight/2));
+      seals.push(seal(.011,viewHeight,.029,i*bay-mullion/2-.003,base+viewHeight/2));
       const pane=new T.PlaneGeometry(bay,viewHeight).translate((i+.5)*bay,base+viewHeight/2,0);
       panes.push(toWorld(pane));
       const geometry=new T.BufferGeometry();
@@ -161,7 +194,7 @@ export function courtyardWindows(ring          ,light                  ) {
       patches.push(toWorld(geometry));
     }
   }
-  const batches                                  =[[frames,frame],[sills,stone],[panes,glass],[patches,daylight]];
+  const batches                                  =[[frames,frame],[sills,stone],[seals,gasket],[panes,glass],[patches,daylight]];
   for (const [parts,material] of batches) {
     const geometry=mergeGeometries(parts);
     for (const part of parts) part.dispose();
@@ -207,6 +240,54 @@ function groundGrain() {
   return texture;
 }
 
+function lawnEdge(rim            ,center      ) {
+  let seed=2379;
+  const random=()=>{
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    return seed/4294967296;
+  };
+  const blades                   =[];
+  for (let i=0;i<7;i++) {
+    const blade=new T.BufferGeometry();
+    const height=.06+random()*.08;
+    const spread=.025+random()*.025;
+    blade.setAttribute('position',new T.Float32BufferAttribute([
+      -.012,0,0,.012,0,0,-.008,height*.55,spread*.4,.008,height*.55,spread*.4,.003,height,spread
+    ],3));
+    blade.setIndex([0,1,2,1,3,2,2,3,4]);
+    blade.computeVertexNormals();
+    blade.rotateY(i*2.4).translate((random()-.5)*.10,0,(random()-.5)*.10);
+    blades.push(blade);
+  }
+  const tuft=mergeGeometries(blades);
+  for (const blade of blades) blade.dispose();
+  const clusters=rim.flatMap((p,i)=>{
+    const next=rim[(i+1)%rim.length];
+    const count=Math.ceil(p.distanceTo(next)*4.6);
+    return Array.from({length:count},(_,index)=>{
+      const t=(index+random())/count;
+      const x=T.MathUtils.lerp(p.x,next.x,t),z=-T.MathUtils.lerp(p.y,next.y,t);
+      const inward=.025+random()*.075;
+      return {x:T.MathUtils.lerp(x,center.x,inward),z:T.MathUtils.lerp(z,center.z,inward)};
+    });
+  });
+  const material=new T.MeshStandardMaterial({roughness:1,side:T.DoubleSide});
+  const grass=new T.InstancedMesh(tuft,material,clusters.length);
+  const matrix=new T.Object3D();
+  const colors=['#777c4d','#788453','#91915d','#6d7951','#8a8956'].map(v=>new T.Color(v));
+  clusters.forEach(({x,z},index)=>{
+    const size=.55+random()*.8;
+    matrix.position.set(x,.019,z);
+    matrix.scale.set(size,size*(.55+random()*.7),size);
+    matrix.rotation.y=random()*Math.PI*2;
+    matrix.updateMatrix();
+    grass.setMatrixAt(index,matrix.matrix);
+    grass.setColorAt(index,colors[Math.floor(random()*colors.length)]);
+  });
+  grass.receiveShadow=true;
+  return grass;
+}
+
 export function courtyardGarden(ring          ,signal            ,onTreeReady         ,light                  ) {
   const group=new T.Group();
   const points=ring.map(s=>new T.Vector2(s.a.x,-s.a.z));
@@ -235,7 +316,7 @@ export function courtyardGarden(ring          ,signal            ,onTreeReady   
   lawn.position.y=.019;
   lawn.rotation.x=-Math.PI/2;
   lawn.receiveShadow=true;
-  group.add(lawn);
+  group.add(lawn,lawnEdge(lawnPoints,{x:centerX,z:centerZ}));
 
   const sky=new T.Mesh(new T.SphereGeometry(98,30,15),new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,

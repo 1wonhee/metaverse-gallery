@@ -156,6 +156,26 @@ export function brushedMetal() {
   return repeatTexture(pixels,size,false);
 }
 
+export function honedStone() {
+  const size=256;
+  const color=new Uint8Array(size*size*4),detail=new Uint8Array(size*size*4);
+  for (let y=0;y<size;y++) {
+    for (let x=0;x<size;x++) {
+      const mass=tileNoise(x*4/size,y*4/size,4,108);
+      const mottling=tileNoise(x*18/size,y*18/size,18,53);
+      const grain=tileNoise(x*72/size,y*72/size,72,74);
+      const rifts=Math.abs(tileNoise(x*7/size,y*7/size,7,619)+mass*.29);
+      const veins=(1-T.MathUtils.smoothstep(.01,.11,rifts))*T.MathUtils.smoothstep(mottling,-.35,.63);
+      const pores=T.MathUtils.smoothstep(-grain,.55,.98);
+      const at=(y*size+x)*4;
+      const tint=235+8*mass+5*mottling+3*grain-13*veins-10*pores;
+      color.set([tint+3,tint,tint-5,255],at);
+      detail.set([148+16*mottling+9*grain-29*pores,184+12*mottling+7*grain+10*veins,255,255],at);
+    }
+  }
+  return {color:repeatTexture(color,size,true),detail:repeatTexture(detail,size,false)};
+}
+
 export function reflectCourtyardWindows(material                       ,ring          ,center                    ,daylight       ) {
   const points=ring.map(({a})=>a);
   const radius=points.reduce((sum,p)=>sum+Math.hypot(p.x-center.x,p.z-center.z),0)/points.length;
