@@ -4,7 +4,7 @@ import { EYE_HEIGHT, artworkFrameMargin, collides, courtyardGlazing, length, onS
 import {downlights, finishTextures, finishedWall, printShadowTexture, slimFrame, visitorShadowTexture, wallContactStrip, wallContactTexture} from './gallery-finish.js';
 import {cameraObstacle, cameraSweep, makeVisitorAvatar} from './visitor-avatar.js';
 import {loadVisitorModel} from './visitor-model.js';
-import {courtyardGarden,courtyardRoof,courtyardWindows,roundGalleryFloor} from './courtyard-garden.js';
+import {courtyardGarden,courtyardRoof,courtyardSun,courtyardWindows,roundGalleryFloor} from './courtyard-garden.js';
 
 let publishedPhotoOrigin         =null;
 export function setPublishedPhotoOrigin(origin    ) {
@@ -243,6 +243,15 @@ export function mountGallery(canvas                   , data      , options     
   const center = {x:(bounds.maxX+bounds.minX)/2,z:(bounds.maxZ+bounds.minZ)/2};
   const courtyard=data.appearance.openCourtyard?courtyardGlazing(data):null;
   const round=roundGalleryBoundary(data);
+  const sunlight=courtyard?courtyardSun(center,roomWidth,roomDepth,options.editor?0:
+    Math.min(renderer.capabilities.maxTextureSize,matchMedia('(pointer: coarse)').matches?1536:2048)):null;
+  if (sunlight?.castShadow) {
+    renderer.shadowMap.enabled=true;
+    renderer.shadowMap.type=T.PCFShadowMap;
+    renderer.shadowMap.autoUpdate=false;
+    renderer.shadowMap.needsUpdate=true;
+    ceiling.shadowSide=T.DoubleSide;
+  }
   const glazedWalls=new Set(courtyard?.map(surface=>surface.id));
   const captionFont=getComputedStyle(document.documentElement).getPropertyValue('--gallery-font').trim() || 'system-ui, sans-serif';
   if (!options.editor) {
@@ -267,17 +276,24 @@ export function mountGallery(canvas                   , data      , options     
   }
   const floorGeometry=round?roundGalleryFloor(round,roomWidth,roomDepth,center):new T.PlaneGeometry(roomWidth,roomDepth);
   const physicalFloor = new T.Mesh(floorGeometry,floor);
+  physicalFloor.receiveShadow=!!sunlight?.castShadow;
   physicalFloor.position.set(center.x,0,center.z);
   physicalFloor.rotation.x = -Math.PI/2;
   world.add(physicalFloor);
   const roof=courtyard||round?courtyardRoof(courtyard,roomWidth,roomDepth,center,round??undefined):
     new T.PlaneGeometry(roomWidth,roomDepth);
   const top = new T.Mesh(roof,ceiling);
+  top.castShadow=!!sunlight?.castShadow;
   top.position.set(center.x,sceneHeight,center.z);
   top.rotation.x = Math.PI/2;
   world.add(top);
   const courtyardAssets=new AbortController();
-  if (courtyard) world.add(courtyardGarden(courtyard,courtyardAssets.signal),courtyardWindows(courtyard));
+  if (courtyard && sunlight) {
+    const garden=courtyardGarden(courtyard,courtyardAssets.signal,()=>{
+      if (sunlight.castShadow) renderer.shadowMap.needsUpdate=true;
+    });
+    world.add(garden,courtyardWindows(courtyard),sunlight,sunlight.target);
+  }
 
   if (options.editor) {
     const grid = new T.GridHelper(1,26,0x817e77,0x817e77);
@@ -291,9 +307,9 @@ export function mountGallery(canvas                   , data      , options     
     if (lamps) world.add(lamps);
   }
 
-  world.add(new T.HemisphereLight(courtyard?0xf3f7ff:0xfffdfa,options.editor?0xd5cbbd:0xe8e3db,
-    data.appearance.ambient*(options.editor?1:(courtyard ? .77 : .88))));
-  const ceilingLight = new T.DirectionalLight(options.editor?0xfff6e8:0xfffaf4,options.editor?.65:.23);
+  world.add(new T.HemisphereLight(courtyard?0xeaf1ff:0xfffdfa,options.editor?0xd5cbbd:0xe8e3db,
+    data.appearance.ambient*(options.editor?1:(courtyard ? .63 : .88))));
+  const ceilingLight = new T.DirectionalLight(options.editor?0xfff6e8:0xfffaf4,options.editor?.65:courtyard?.20:.23);
   ceilingLight.position.set(4,8,3);
   world.add(ceilingLight);
 
@@ -335,6 +351,7 @@ export function mountGallery(canvas                   , data      , options     
       const geometry=options.editor ? new T.BoxGeometry(width,height,surface.thickness) :
         finishedWall(surface,part,works,data.appearance.spot,data.appearance.spotAngle);
       const wall = new T.Mesh(geometry,white);
+      wall.castShadow=wall.receiveShadow=!!sunlight?.castShadow;
       wall.userData.surfaceId=surface.id;
       wall.position.set(p.x,(part.top+part.bottom)/2,p.z);
       wall.rotation.y = rotation;
@@ -937,6 +954,7 @@ export function mountGallery(canvas                   , data      , options     
   }
   function restoreContext() {
     contextLost=false;
+    if (sunlight?.castShadow) renderer.shadowMap.needsUpdate=true;
     if (!background) resize();
     syncAnimation();
     options.onContextLoss?.(false);
@@ -1048,6 +1066,7 @@ export function mountGallery(canvas                   , data      , options     
       canvas.removeEventListener('webglcontextlost',loseContext);
       canvas.removeEventListener('webglcontextrestored',restoreContext);
       courtyardAssets.abort();
+      sunlight?.shadow.dispose();
       clearHover();
       if (document.pointerLockElement===canvas) document.exitPointerLock();
       for (const slot of textures.values()) slot.map?.dispose();

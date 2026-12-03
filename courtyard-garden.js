@@ -27,7 +27,28 @@ export function roundGalleryFloor(boundary          ,width       ,depth       ,c
   return geometry;
 }
 
-const sunTravel = new T.Vector2(8,6).normalize();
+const sunOffset=new T.Vector3(-34,33,-25);
+const sunTravel=new T.Vector2(-sunOffset.x,-sunOffset.z).normalize();
+
+export function courtyardSun(center      ,width       ,depth       ,mapSize       ) {
+  const sun=new T.DirectionalLight('#fff0d9',1.65);
+  sun.target.position.set(center.x,0,center.z);
+  sun.position.copy(sun.target.position).addScaledVector(sunOffset,1.45);
+  if (!mapSize) return sun;
+  sun.castShadow=true;
+  sun.shadow.mapSize.setScalar(mapSize);
+  const radius=Math.hypot(width,depth)/2+9;
+  const camera=sun.shadow.camera;
+  camera.left=camera.bottom=-radius;
+  camera.right=camera.top=radius;
+  camera.near=1;
+  camera.far=145;
+  camera.updateProjectionMatrix();
+  sun.shadow.bias=-.00012;
+  sun.shadow.normalBias=.022;
+  sun.shadow.radius=2.3;
+  return sun;
+}
 
 export function courtyardWindows(ring          ) {
   const windows=new T.Group();
@@ -79,7 +100,7 @@ export function courtyardWindows(ring          ) {
         float edge=smoothstep(0.0,feather,patch.x)*(1.0-smoothstep(1.0-feather,1.0,patch.x));
         float falloff=smoothstep(0.0,.075,patch.y)*pow(1.0-patch.y,1.6);
         vec3 light=mix(vec3(.76,.85,.96),vec3(.98,.88,.70),sun);
-        gl_FragColor=vec4(light,edge*falloff*mix(.09,.29,sun));
+        gl_FragColor=vec4(light,edge*falloff*mix(.05,.085,sun));
         #include <colorspace_fragment>
       }`
   });
@@ -120,6 +141,10 @@ export function courtyardWindows(ring          ) {
     for (const part of parts) part.dispose();
     const mesh=new T.Mesh(geometry,material);
     if (material===daylight) mesh.renderOrder=1;
+    if (material===frame || material===stone) {
+      mesh.castShadow=true;
+      mesh.receiveShadow=true;
+    }
     windows.add(mesh);
   }
   return windows;
@@ -156,7 +181,7 @@ function groundGrain() {
   return texture;
 }
 
-export function courtyardGarden(ring          ,signal            ) {
+export function courtyardGarden(ring          ,signal            ,onTreeReady         ) {
   const group=new T.Group();
   const points=ring.map(s=>new T.Vector2(s.a.x,-s.a.z));
   const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
@@ -172,6 +197,7 @@ export function courtyardGarden(ring          ,signal            ) {
   }));
   gravel.position.y=.012;
   gravel.rotation.x=-Math.PI/2;
+  gravel.receiveShadow=true;
   group.add(gravel);
   const lawnPoints=points.map(point=>new T.Vector2(centerX+(point.x-centerX)*.90,-centerZ+(point.y+centerZ)*.90));
   const lawnGeometry=new T.ShapeGeometry(outline(new T.Shape(),lawnPoints));
@@ -182,22 +208,40 @@ export function courtyardGarden(ring          ,signal            ) {
   }));
   lawn.position.y=.019;
   lawn.rotation.x=-Math.PI/2;
+  lawn.receiveShadow=true;
   group.add(lawn);
 
   const sky=new T.Mesh(new T.SphereGeometry(98,30,15),new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,
+    uniforms:{sunBearing:{value:sunOffset.clone().normalize()}},
     vertexShader:`
       varying vec3 heading;
       void main(){heading=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
     fragmentShader:`
       varying vec3 heading;
+      uniform vec3 sunBearing;
+      float hash(vec2 p){
+        vec3 v=fract(vec3(p.xyx)*.1031);
+        v+=dot(v,v.yzx+33.33);
+        return fract((v.x+v.y)*v.z);
+      }
+      float cloudNoise(vec2 p){
+        vec2 tile=floor(p), f=fract(p);
+        f=f*f*(3.0-2.0*f);
+        return mix(mix(hash(tile),hash(tile+vec2(1.0,0.0)),f.x),
+          mix(hash(tile+vec2(0.0,1.0)),hash(tile+1.0),f.x),f.y);
+      }
       void main(){
         vec3 ray=normalize(heading);
-        vec3 horizon=vec3(.78,.84,.87);
-        vec3 zenith=vec3(.29,.50,.70);
-        vec3 sky=mix(horizon,zenith,smoothstep(-.02,.82,ray.y));
-        float cloud=sin(ray.x*8.0+ray.z*5.0)*.5+sin(ray.x*17.0-ray.y*12.0)*.22+sin(ray.z*27.0+ray.y*19.0)*.16;
-        sky=mix(sky,vec3(.91,.92,.90),smoothstep(.35,.79,cloud)*smoothstep(.03,.27,ray.y)*.43);
+        vec3 horizon=vec3(.82,.89,.94);
+        vec3 zenith=vec3(.24,.49,.75);
+        vec3 sky=mix(horizon,zenith,pow(clamp(ray.y,0.0,1.0),.62));
+        vec2 clouds=ray.xz/max(ray.y+.23,.16)*vec2(3.3,5.4)+vec2(9.4,13.9);
+        float volume=.62*cloudNoise(clouds)+.26*cloudNoise(clouds*2.08)+.12*cloudNoise(clouds*4.11);
+        float highClouds=smoothstep(.49,.71,volume)*smoothstep(.04,.27,ray.y);
+        sky=mix(sky,vec3(.94,.95,.96),highClouds*.62);
+        float towardSun=max(0.0,dot(ray,sunBearing));
+        sky+=vec3(.54,.40,.24)*(pow(towardSun,36.0)*.25+pow(towardSun,880.0)*.42);
         gl_FragColor=vec4(sky,1.0);
         #include <colorspace_fragment>
       }`
@@ -206,38 +250,14 @@ export function courtyardGarden(ring          ,signal            ) {
   sky.renderOrder=-1;
   group.add(sky);
 
-  const sun=new T.DirectionalLight('#fff3d9',.37);
-  sun.position.set(-8,19,-6);
-  group.add(sun);
   const soil=new T.Mesh(new T.CircleGeometry(1,44),new T.MeshStandardMaterial({
     color:'#766a52',roughness:1,map:grain,bumpMap:grain,bumpScale:.012
   }));
   soil.position.set(centerX,.024,centerZ);
   soil.scale.set(scale*1.72,scale*1.52,1);
   soil.rotation.x=-Math.PI/2;
+  soil.receiveShadow=true;
   group.add(soil);
-
-  const shade=new T.Mesh(new T.PlaneGeometry(1,1),new T.ShaderMaterial({
-    transparent:true,depthWrite:false,
-    vertexShader:`
-      varying vec2 st;
-      void main(){st=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-    fragmentShader:`
-      varying vec2 st;
-      void main(){
-        vec2 p=st*2.0-1.0;
-        float dist=length(p);
-        float broken=sin(28.0*p.x+7.0*p.y)*sin(19.0*p.y-3.0*p.x)*.58
-          +sin(52.0*p.x-13.0*p.y)*sin(37.0*p.y+5.0*p.x)*.42;
-        float mask=(1.0-smoothstep(.16,.96,dist+.09*broken))*(.74+.26*broken);
-        gl_FragColor=vec4(.17,.19,.12,.31*mask);
-        #include <colorspace_fragment>
-      }`
-  }));
-  shade.rotation.set(-Math.PI/2,0,.32);
-  shade.scale.set(14.8*scale,12.8*scale,1);
-  shade.position.set(centerX+1.55*scale,.028,centerZ+1.14*scale);
-  group.add(shade);
 
   const lawnArea=Math.abs(T.ShapeUtils.area(lawnPoints));
   void loadOak(signal).then(tree=>{
@@ -246,7 +266,13 @@ export function courtyardGarden(ring          ,signal            ) {
     tree.scale.setScalar(Math.sqrt(lawnArea*.70/canopyArea));
     tree.rotation.y=canopyYaw;
     tree.position.set(centerX,.014,centerZ);
+    tree.traverse(object=>{
+      if (!(object instanceof T.Mesh)) return;
+      object.castShadow=true;
+      object.receiveShadow=true;
+    });
     group.add(tree);
+    onTreeReady();
   }).catch(error=>{
     if (!signal.aborted) console.warn('Courtyard oak could not be loaded',error);
   });
