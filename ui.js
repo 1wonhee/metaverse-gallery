@@ -84,6 +84,8 @@ function WorkDialog({art,index,total,onStep,onClose,listOrigin,photoOnly=false}
   const detail = useRef                     (null);
   const copy = useRef                     (null);
   const picture=useRef                     (null);
+  const [closing,setClosing]=useState(false);
+  const closeTimer=useRef                                    (null);
   const [zoomed,setZoomed]=useState(false);
   const zoomCenter=useRef({x:.5,y:.5});
   const factor=useRef(1);
@@ -98,11 +100,24 @@ function WorkDialog({art,index,total,onStep,onClose,listOrigin,photoOnly=false}
     const trigger = listOrigin?.button??document.activeElement;
     dialog?.showModal();
     return () => {
+      if (closeTimer.current!==null) clearTimeout(closeTimer.current);
       dialog?.close();
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({preventScroll:true});
       if (listOrigin?.panel.isConnected) listOrigin.panel.scrollTop=listOrigin.scrollTop;
     };
   },[]);
+  const finishClose=()=>{
+    if (closeTimer.current===null) return;
+    clearTimeout(closeTimer.current);
+    closeTimer.current=null;
+    onClose();
+  };
+  const requestClose=()=>{
+    if (closeTimer.current!==null) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {onClose();return;}
+    closeTimer.current=setTimeout(finishClose,200);
+    setClosing(true);
+  };
   useEffect(()=>{
     if (detail.current) detail.current.scrollTop=0;
     if (copy.current) copy.current.scrollTop=0;
@@ -198,10 +213,15 @@ function WorkDialog({art,index,total,onStep,onClose,listOrigin,photoOnly=false}
     } else lastTap.current={x,y,time};
   };
   return h('dialog',{ref,className:photoOnly?'work-dialog photo-only':'work-dialog',
-    onCancel:(event      )=>{event.preventDefault();onClose();},
+    'data-closing':closing?true:undefined,
+    onCancel:(event      )=>{event.preventDefault();requestClose();},
     'aria-labelledby':photoOnly?undefined:'work-title','aria-label':photoOnly?art.title:undefined,
-    onClick:(event           )=>{if(event.target===ref.current)onClose();},
+    onClick:(event           )=>{if(event.target===ref.current)requestClose();},
+    onAnimationEnd:(event               )=>{
+      if (event.target===ref.current && event.animationName==='work-fade-out') finishClose();
+    },
     onKeyDown:(event              )=>{
+      if (closing) {event.preventDefault();return;}
       if (!canBrowse || zoomed || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
         (event.key!=='ArrowLeft' && event.key!=='ArrowRight')) return;
       event.preventDefault();
@@ -218,7 +238,7 @@ function WorkDialog({art,index,total,onStep,onClose,listOrigin,photoOnly=false}
         h('span',{className:'work-position',role:'status','aria-atomic':true},`${index+1} / ${total}`),
         h('button',{type:'button','aria-label':'다음 작품','aria-disabled':index===total-1,onClick:()=>browse(1)},
           h(ViewerIcon,{name:'next'}))),
-      h('button',{type:'button',className:'work-close',autoFocus:true,onClick:onClose,
+      h('button',{type:'button',className:'work-close',autoFocus:true,onClick:requestClose,
         'aria-label':'작품 감상 닫기'},h(ViewerIcon,{name:'close'}))),
     h('div',{className:'work-detail',ref:detail},
       h('div',{className:`work-picture${canBrowse && !zoomed?' swipeable':''}`},
