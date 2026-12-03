@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {mergeGeometries} from './vendor/utils/BufferGeometryUtils.js';
-import {onSurface,surfaceAxes} from './scene.js';
+import {DEFAULT_COURTYARD_TIME,onSurface,surfaceAxes} from './scene.js';
                                               
 import {brushedMetal} from './gallery-finish.js';
 
@@ -28,15 +28,30 @@ export function roundGalleryFloor(boundary          ,width       ,depth       ,c
   return geometry;
 }
 
-// The plan's north is -Z. Keep the winter afternoon key low in the southwest.
-const sunOffset=new T.Vector3(-34,12.3,25);
-const sunTravel=new T.Vector2(-sunOffset.x,-sunOffset.z).normalize();
+export function courtyardLighting(time=DEFAULT_COURTYARD_TIME) {
+  const localHour=time/60-12.5;
+  const hourAngle=T.MathUtils.degToRad(localHour*15);
+  const latitude=T.MathUtils.degToRad(35);
+  const winterTilt=T.MathUtils.degToRad(-23.4);
+  const elevation=Math.asin(Math.sin(latitude)*Math.sin(winterTilt)+
+    Math.cos(latitude)*Math.cos(winterTilt)*Math.cos(hourAngle));
+  const azimuth=T.MathUtils.degToRad(-localHour*17.9);
+  const bearing=new T.Vector3(Math.sin(azimuth)*Math.cos(elevation),Math.sin(elevation),
+    Math.cos(azimuth)*Math.cos(elevation));
+  const daylight=T.MathUtils.smoothstep(elevation,-.21,.14);
+  const direct=T.MathUtils.smoothstep(elevation,-.012,.14);
+  const warm=1-T.MathUtils.smoothstep(elevation,.17,.58);
+  const tint=new T.Color('#fff2de').lerp(new T.Color('#ffca96'),warm);
+  return {bearing,daylight,direct,warm,tint};
+}
 
-export function courtyardSun(center      ,width       ,depth       ,mapSize       ) {
-  const sun=new T.DirectionalLight('#ffd4a6',1.72);
+                                                            
+
+export function courtyardSun(center      ,width       ,depth       ,mapSize       ,light                  ) {
+  const sun=new T.DirectionalLight(light.tint,light.direct*T.MathUtils.lerp(1.92,1.68,light.warm));
   sun.target.position.set(center.x,0,center.z);
-  sun.position.copy(sun.target.position).addScaledVector(sunOffset,1.45);
-  if (!mapSize) return sun;
+  sun.position.copy(sun.target.position).addScaledVector(light.bearing,64);
+  if (!mapSize || light.direct<.02) return sun;
   sun.castShadow=true;
   sun.shadow.mapSize.setScalar(mapSize);
   const radius=Math.hypot(width,depth)/2+9;
@@ -52,7 +67,7 @@ export function courtyardSun(center      ,width       ,depth       ,mapSize     
   return sun;
 }
 
-export function courtyardWindows(ring          ) {
+export function courtyardWindows(ring          ,light                  ) {
   const windows=new T.Group();
   const brush=brushedMetal();
   const frame=new T.MeshStandardMaterial({color:'#5c5d58',metalness:.46,roughness:.79,
@@ -61,6 +76,7 @@ export function courtyardWindows(ring          ) {
   const stone=new T.MeshStandardMaterial({color:'#b6ad9d',roughness:.86});
   const glass=new T.ShaderMaterial({
     side:T.DoubleSide,transparent:true,depthWrite:false,
+    uniforms:{skyBrightness:{value:.24+.76*light.daylight}},
     vertexShader:`
       varying vec3 pointOnGlass;
       varying vec3 facing;
@@ -73,6 +89,7 @@ export function courtyardWindows(ring          ) {
     fragmentShader:`
       varying vec3 pointOnGlass;
       varying vec3 facing;
+      uniform float skyBrightness;
       void main(){
         vec3 view=normalize(cameraPosition-pointOnGlass);
         vec3 perpendicular=normalize(facing);
@@ -82,12 +99,13 @@ export function courtyardWindows(ring          ) {
         float horizon=1.0-smoothstep(.0,.36,abs(reflected.y-.12));
         float fresnel=.041+.24*pow(grazing,4.2);
         vec3 reflection=mix(vec3(.48,.46,.39),vec3(.61,.76,.86),sky);
-        gl_FragColor=vec4(reflection,fresnel*(.66+.34*sky)+.032*horizon);
+        gl_FragColor=vec4(reflection*skyBrightness,fresnel*(.66+.34*sky)+.032*horizon);
         #include <colorspace_fragment>
       }`
   });
   const daylight=new T.ShaderMaterial({
     transparent:true,depthWrite:false,
+    uniforms:{daylightAmount:{value:light.daylight},sunTint:{value:light.tint}},
     vertexShader:`
       attribute float sunlight;
       varying float sun;
@@ -100,16 +118,19 @@ export function courtyardWindows(ring          ) {
     fragmentShader:`
       varying float sun;
       varying vec2 patch;
+      uniform float daylightAmount;
+      uniform vec3 sunTint;
       void main(){
         float feather=mix(.035,.18,patch.y);
         float edge=smoothstep(0.0,feather,patch.x)*(1.0-smoothstep(1.0-feather,1.0,patch.x));
         float falloff=smoothstep(0.0,.075,patch.y)*pow(1.0-patch.y,1.6);
-        vec3 light=mix(vec3(.72,.82,.96),vec3(.99,.73,.48),sun);
-        gl_FragColor=vec4(light,edge*falloff*mix(.05,.085,sun));
+        vec3 light=mix(vec3(.72,.82,.96),sunTint,sun);
+        gl_FragColor=vec4(light,edge*falloff*mix(.05,.085,sun)*daylightAmount);
         #include <colorspace_fragment>
       }`
   });
   const frames                   =[],sills                   =[],panes                   =[],patches                   =[];
+  const travel=new T.Vector2(-light.bearing.x,-light.bearing.z).normalize();
   for (const surface of ring) {
     const {tangent,normal,distance}=surfaceAxes(surface);
     const rotation=-Math.atan2(tangent.z,tangent.x);
@@ -121,10 +142,10 @@ export function courtyardWindows(ring          ) {
     const bay=distance/count;
     sills.push(box(distance+.015,base,surface.thickness+.07,distance/2,base/2));
     frames.push(box(distance+.012,top,surface.thickness,distance/2,surface.height-top/2));
-    const incidence=Math.max(0,-normal.x*sunTravel.x-normal.z*sunTravel.y);
-    const brightness=T.MathUtils.smoothstep(incidence,.06,.95);
+    const incidence=Math.max(0,-normal.x*travel.x-normal.z*travel.y);
+    const brightness=T.MathUtils.smoothstep(incidence,.06,.95)*light.direct;
     const reach=1.65+1.75*brightness;
-    const skew=(tangent.x*sunTravel.x+tangent.z*sunTravel.y)*1.48*brightness;
+    const skew=(tangent.x*travel.x+tangent.z*travel.y)*1.48*brightness;
     for (let i=0;i<count;i++) {
       frames.push(box(i===0 ? .046 : .056,viewHeight,.087,i*bay,base+viewHeight/2));
       const pane=new T.PlaneGeometry(bay,viewHeight).translate((i+.5)*bay,base+viewHeight/2,0);
@@ -186,7 +207,7 @@ function groundGrain() {
   return texture;
 }
 
-export function courtyardGarden(ring          ,signal            ,onTreeReady         ) {
+export function courtyardGarden(ring          ,signal            ,onTreeReady         ,light                  ) {
   const group=new T.Group();
   const points=ring.map(s=>new T.Vector2(s.a.x,-s.a.z));
   const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
@@ -218,13 +239,15 @@ export function courtyardGarden(ring          ,signal            ,onTreeReady   
 
   const sky=new T.Mesh(new T.SphereGeometry(98,30,15),new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,
-    uniforms:{sunBearing:{value:sunOffset.clone().normalize()}},
+    uniforms:{sunBearing:{value:light.bearing},skyDaylight:{value:light.daylight},sunWarmth:{value:light.warm}},
     vertexShader:`
       varying vec3 heading;
       void main(){heading=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
     fragmentShader:`
       varying vec3 heading;
       uniform vec3 sunBearing;
+      uniform float skyDaylight;
+      uniform float sunWarmth;
       float hash(vec2 p){
         vec3 v=fract(vec3(p.xyx)*.1031);
         v+=dot(v,v.yzx+33.33);
@@ -247,8 +270,10 @@ export function courtyardGarden(ring          ,signal            ,onTreeReady   
         sky=mix(sky,vec3(.94,.95,.96),highClouds*.62);
         float towardSun=max(0.0,dot(ray,sunBearing));
         float warmHaze=pow(towardSun,7.0)*(1.0-smoothstep(.08,.60,ray.y))*.45;
-        sky=mix(sky,vec3(.98,.71,.49),warmHaze);
-        sky+=vec3(.59,.37,.17)*(pow(towardSun,36.0)*.24+pow(towardSun,880.0)*.43);
+        sky=mix(sky,vec3(.98,.71,.49),warmHaze*sunWarmth);
+        sky+=vec3(.59,.37,.17)*(pow(towardSun,36.0)*.24+pow(towardSun,880.0)*.43)*sunWarmth;
+        vec3 night=mix(vec3(.032,.055,.11),vec3(.005,.013,.035),smoothstep(-.1,.72,ray.y));
+        sky=mix(night,sky,skyDaylight);
         gl_FragColor=vec4(sky,1.0);
         #include <colorspace_fragment>
       }`

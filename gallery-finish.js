@@ -156,7 +156,7 @@ export function brushedMetal() {
   return repeatTexture(pixels,size,false);
 }
 
-export function reflectCourtyardWindows(material                       ,ring          ,center                    ) {
+export function reflectCourtyardWindows(material                       ,ring          ,center                    ,daylight       ) {
   const points=ring.map(({a})=>a);
   const radius=points.reduce((sum,p)=>sum+Math.hypot(p.x-center.x,p.z-center.z),0)/points.length;
   const phase=Math.atan2(points[0].z-center.z,points[0].x-center.x);
@@ -164,12 +164,14 @@ export function reflectCourtyardWindows(material                       ,ring    
   material.onBeforeCompile=shader=>{
     shader.uniforms.courtyardCenter={value:new T.Vector2(center.x,center.z)};
     shader.uniforms.courtyardWindow={value:new T.Vector4(radius,phase,ring.length/(2*Math.PI),height)};
+    shader.uniforms.courtyardBrightness={value:.14+.86*daylight};
     shader.vertexShader='varying vec3 galleryFloorPoint;\n'+shader.vertexShader.replace('#include <worldpos_vertex>',
       '#include <worldpos_vertex>\n galleryFloorPoint=(modelMatrix*vec4(transformed,1.0)).xyz;');
     shader.fragmentShader=`
       varying vec3 galleryFloorPoint;
       uniform vec2 courtyardCenter;
       uniform vec4 courtyardWindow;
+      uniform float courtyardBrightness;
     `+shader.fragmentShader.replace('#include <opaque_fragment>',`
       vec3 towardEye=normalize(cameraPosition-galleryFloorPoint);
       vec3 reflectedRay=reflect(-towardEye,vec3(0.0,1.0,0.0));
@@ -191,7 +193,8 @@ export function reflectCourtyardWindows(material                       ,ring    
       float fresnel=.035+.33*pow(1.0-clamp(towardEye.y,0.0,1.0),3.4);
       float roughnessFade=1.0-.79*roughnessFactor;
       float reflection=visible*mix(.23,1.0,glazing)*fresnel*roughnessFade*exp(-.13*max(0.0,travel));
-      outgoingLight+=reflection*mix(vec3(.58,.67,.78),vec3(.82,.89,.97),clamp(paneHeight/courtyardWindow.w,0.0,1.0));
+      outgoingLight+=reflection*courtyardBrightness*
+        mix(vec3(.58,.67,.78),vec3(.82,.89,.97),clamp(paneHeight/courtyardWindow.w,0.0,1.0));
       #include <opaque_fragment>
     `);
   };

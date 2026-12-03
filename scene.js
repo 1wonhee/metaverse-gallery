@@ -51,6 +51,7 @@ export const wallTextDefaults = {titleSize:100,bodySize:100,x:50,y:56,align:'lef
                  
                       
                             
+                           
     
                                  
   
@@ -59,6 +60,7 @@ export const LOCAL_ID = 'exhibition';
 export const id = () => crypto.randomUUID();
 export const EYE_HEIGHT = 1.58;
 export const CLEARANCE = 1.85;
+export const DEFAULT_COURTYARD_TIME = 15*60+30;
 
 export const roundCourtyardSections=['west','north','east','south'];
 export const roundGalleryWalls=roundCourtyardSections.flatMap(side=>[
@@ -202,6 +204,10 @@ export function validate(value         , forPublish = false)                {
       !finite(spot, 0, 35) || !finite(spotAngle, -85, 85)) return '공간 색상과 조명 값을 확인하세요.';
     if (scene.appearance.openCourtyard!==undefined && typeof scene.appearance.openCourtyard!=='boolean') {
       return '중정 정원 설정을 확인하세요.';
+    }
+    if (scene.appearance.courtyardTime!==undefined &&
+      (!Number.isInteger(scene.appearance.courtyardTime)||!finite(scene.appearance.courtyardTime,0,1439))) {
+      return '중정 채광 시간은 00:00부터 23:59까지로 설정하세요.';
     }
     if (!Array.isArray(scene.surfaces) || scene.surfaces.length > 180 ||
       !Array.isArray(scene.artworks) || scene.artworks.length > 100 ||

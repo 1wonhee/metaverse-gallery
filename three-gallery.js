@@ -4,7 +4,7 @@ import { EYE_HEIGHT, artworkFrameMargin, collides, courtyardGlazing, length, onS
 import {downlights, finishTextures, finishedWall, printShadowTexture, reflectCourtyardWindows, slimFrame, visitorShadowTexture, wallContactStrip, wallContactTexture} from './gallery-finish.js';
 import {cameraObstacle, cameraSweep, makeVisitorAvatar} from './visitor-avatar.js';
 import {loadVisitorModel} from './visitor-model.js';
-import {courtyardGarden,courtyardRoof,courtyardSun,courtyardWindows,roundGalleryFloor} from './courtyard-garden.js';
+import {courtyardGarden,courtyardLighting,courtyardRoof,courtyardSun,courtyardWindows,roundGalleryFloor} from './courtyard-garden.js';
 
 let publishedPhotoOrigin         =null;
 export function setPublishedPhotoOrigin(origin    ) {
@@ -243,8 +243,9 @@ export function mountGallery(canvas                   , data      , options     
   const center = {x:(bounds.maxX+bounds.minX)/2,z:(bounds.maxZ+bounds.minZ)/2};
   const courtyard=data.appearance.openCourtyard?courtyardGlazing(data):null;
   const round=roundGalleryBoundary(data);
+  const daylight=courtyardLighting(data.appearance.courtyardTime);
   const sunlight=courtyard?courtyardSun(center,roomWidth,roomDepth,options.editor?0:
-    Math.min(renderer.capabilities.maxTextureSize,matchMedia('(pointer: coarse)').matches?1536:2048)):null;
+    Math.min(renderer.capabilities.maxTextureSize,matchMedia('(pointer: coarse)').matches?1536:2048),daylight):null;
   if (sunlight?.castShadow) {
     renderer.shadowMap.enabled=true;
     renderer.shadowMap.type=T.PCFShadowMap;
@@ -271,9 +272,9 @@ export function mountGallery(canvas                   , data      , options     
     };
     setFinish(white,false,1,1);
     setFinish(floor,true,roomWidth/3.6,roomDepth/3.6);
-    if (courtyard && round) reflectCourtyardWindows(floor,courtyard,center);
+    if (courtyard && round) reflectCourtyardWindows(floor,courtyard,center,daylight.daylight);
     ceiling.emissive.copy(ceiling.color);
-    ceiling.emissiveIntensity=courtyard ? .12 : .19;
+    ceiling.emissiveIntensity=courtyard ? T.MathUtils.lerp(.19,.12,daylight.daylight) : .19;
   }
   const floorGeometry=round?roundGalleryFloor(round,roomWidth,roomDepth,center):new T.PlaneGeometry(roomWidth,roomDepth);
   const physicalFloor = new T.Mesh(floorGeometry,floor);
@@ -292,8 +293,8 @@ export function mountGallery(canvas                   , data      , options     
   if (courtyard && sunlight) {
     const garden=courtyardGarden(courtyard,courtyardAssets.signal,()=>{
       if (sunlight.castShadow) renderer.shadowMap.needsUpdate=true;
-    });
-    world.add(garden,courtyardWindows(courtyard),sunlight,sunlight.target);
+    },daylight);
+    world.add(garden,courtyardWindows(courtyard,daylight),sunlight,sunlight.target);
   }
 
   if (options.editor) {
@@ -308,9 +309,12 @@ export function mountGallery(canvas                   , data      , options     
     if (lamps) world.add(lamps);
   }
 
-  world.add(new T.HemisphereLight(courtyard?0xeaf1ff:0xfffdfa,options.editor?0xd5cbbd:0xe8e3db,
-    data.appearance.ambient*(options.editor?1:(courtyard ? .63 : .88))));
-  const ceilingLight = new T.DirectionalLight(options.editor?0xfff6e8:0xfffaf4,options.editor?.65:courtyard?.20:.23);
+  const ambientColor=courtyard?new T.Color('#e8e4db').lerp(new T.Color('#eaf1ff'),daylight.daylight):0xfffdfa;
+  const ambientStrength=courtyard?T.MathUtils.lerp(.43,.63,daylight.daylight):.88;
+  world.add(new T.HemisphereLight(ambientColor,options.editor?0xd5cbbd:0xe8e3db,
+    data.appearance.ambient*(options.editor?1:ambientStrength)));
+  const ceilingLight = new T.DirectionalLight(options.editor?0xfff6e8:0xfffaf4,
+    options.editor?.65:(courtyard ? T.MathUtils.lerp(.31,.20,daylight.daylight) : .23));
   ceilingLight.position.set(4,8,3);
   world.add(ceilingLight);
 
