@@ -134,7 +134,7 @@ function groundGrain() {
   return texture;
 }
 
-export function courtyardGarden(ring          ) {
+export function courtyardGarden(ring          ,signal            ) {
   const group=new T.Group();
   const points=ring.map(s=>new T.Vector2(s.a.x,-s.a.z));
   const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
@@ -151,10 +151,16 @@ export function courtyardGarden(ring          ) {
   gravel.position.y=.012;
   gravel.rotation.x=-Math.PI/2;
   group.add(gravel);
-  const landscape=new T.Group();
-  landscape.position.set(centerX,0,centerZ);
-  landscape.scale.setScalar(scale);
-  group.add(landscape);
+  const lawnPoints=points.map(point=>new T.Vector2(centerX+(point.x-centerX)*.90,-centerZ+(point.y+centerZ)*.90));
+  const lawnGeometry=new T.ShapeGeometry(outline(new T.Shape(),lawnPoints));
+  const lawnUV=lawnGeometry.getAttribute('uv');
+  for (let i=0;i<lawnUV.count;i++) lawnUV.setXY(i,lawnUV.getX(i)*2.6,lawnUV.getY(i)*2.6);
+  const lawn=new T.Mesh(lawnGeometry,new T.MeshStandardMaterial({
+    color:'#879157',roughness:1,map:grain,bumpMap:grain,bumpScale:.012
+  }));
+  lawn.position.y=.019;
+  lawn.rotation.x=-Math.PI/2;
+  group.add(lawn);
 
   const sky=new T.Mesh(new T.SphereGeometry(98,30,15),new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,
@@ -178,54 +184,18 @@ export function courtyardGarden(ring          ) {
   sky.renderOrder=-1;
   group.add(sky);
 
-  const soil=new T.MeshStandardMaterial({color:'#756d52',roughness:1,map:grain,bumpMap:grain,bumpScale:.012});
-  const bark=new T.MeshStandardMaterial({color:'#695748',roughness:1});
-  const leaf=new T.MeshStandardMaterial({color:'#ffffff',roughness:.86,side:T.DoubleSide});
-  const grass=new T.MeshStandardMaterial({color:'#ffffff',roughness:1,side:T.DoubleSide});
-  const stone=new T.MeshStandardMaterial({color:'#77736d',roughness:.96,map:grain,bumpMap:grain,bumpScale:.014});
-  const sun=new T.DirectionalLight('#fff3d9',.31);
+  const sun=new T.DirectionalLight('#fff3d9',.37);
   sun.position.set(-8,19,-6);
   group.add(sun);
-  let seed=591;
-  const random=()=>{
-    seed=(1664525*seed+1013904223)>>>0;
-    return seed/4294967296;
-  };
-  const place=(mesh       ,x       ,y       ,z       ,sx       ,sy       ,sz       )=>{
-    mesh.position.set(x,y,z);
-    mesh.scale.set(sx,sy,sz);
-    landscape.add(mesh);
-  };
-  const branchGeometry=new T.CylinderGeometry(.60,1,1,9);
-  const up=new T.Vector3(0,1,0);
-  const branch=(from          ,to          ,radius       )=>{
-    const segment=new T.Mesh(branchGeometry,bark);
-    const axis=to.clone().sub(from);
-    segment.position.copy(from).lerp(to,.5);
-    segment.scale.set(radius,axis.length(),radius);
-    segment.quaternion.setFromUnitVectors(up,axis.normalize());
-    landscape.add(segment);
-  };
-  const trees=[{x:-2.8,z:.75,size:1.05},{x:4.6,z:-3.6,size:.82},{x:4.4,z:4.3,size:.70}];
-  const arms=8,shoots=7,leaves=60;
-  const leafGeometry=new T.BufferGeometry();
-  leafGeometry.setAttribute('position',new T.Float32BufferAttribute([
-    0,0,0,-.25,.03,.25,-.23,.045,.62,0,.07,1,.23,.045,.62,.25,.03,.25,0,.095,.47
-  ],3));
-  leafGeometry.setIndex([0,5,6,0,6,1,1,6,2,2,6,3,3,6,4,4,6,5]);
-  leafGeometry.computeVertexNormals();
-  const crowns=new T.InstancedMesh(leafGeometry,leaf,trees.length*arms*shoots*leaves);
-  const bladeGeometry=new T.BufferGeometry();
-  bladeGeometry.setAttribute('position',new T.Float32BufferAttribute([
-    -.065,0,0,.065,0,0,-.036,.45,.08,.052,.45,.08,.10,.92,.28
-  ],3));
-  bladeGeometry.setIndex([0,1,2,1,3,2,2,3,4]);
-  bladeGeometry.computeVertexNormals();
-  const grasses=new T.InstancedMesh(bladeGeometry,grass,trees.length*210);
-  const transform=new T.Object3D();
-  const leafColors=['#3b5031','#506642','#566f40','#71804b','#626f3b','#87915c'].map(hex=>new T.Color(hex));
-  const grassColors=['#616a4c','#828468','#969268','#515e4a'];
-  const shadowMaterial=new T.ShaderMaterial({
+  const soil=new T.Mesh(new T.CircleGeometry(1,44),new T.MeshStandardMaterial({
+    color:'#766a52',roughness:1,map:grain,bumpMap:grain,bumpScale:.012
+  }));
+  soil.position.set(centerX,.024,centerZ);
+  soil.scale.set(scale*1.72,scale*1.52,1);
+  soil.rotation.x=-Math.PI/2;
+  group.add(soil);
+
+  const shade=new T.Mesh(new T.PlaneGeometry(1,1),new T.ShaderMaterial({
     transparent:true,depthWrite:false,
     vertexShader:`
       varying vec2 st;
@@ -235,87 +205,56 @@ export function courtyardGarden(ring          ) {
       void main(){
         vec2 p=st*2.0-1.0;
         float dist=length(p);
-        float broken=sin(24.0*p.x+7.0*p.y)*sin(15.0*p.y-3.0*p.x);
-        float mask=(1.0-smoothstep(.10,.98,dist))*(.77+.23*broken);
-        gl_FragColor=vec4(.19,.19,.15,.25*mask);
+        float broken=sin(28.0*p.x+7.0*p.y)*sin(19.0*p.y-3.0*p.x)*.58
+          +sin(52.0*p.x-13.0*p.y)*sin(37.0*p.y+5.0*p.x)*.42;
+        float mask=(1.0-smoothstep(.16,.96,dist+.09*broken))*(.74+.26*broken);
+        gl_FragColor=vec4(.17,.19,.12,.31*mask);
         #include <colorspace_fragment>
       }`
+  }));
+  shade.rotation.set(-Math.PI/2,0,.32);
+  shade.scale.set(14.8*scale,12.8*scale,1);
+  shade.position.set(centerX+1.55*scale,.028,centerZ+1.14*scale);
+  group.add(shade);
+
+  const lawnArea=Math.abs(T.ShapeUtils.area(lawnPoints));
+  void loadOak(signal).then(tree=>{
+    if (!tree) return;
+    const {canopyArea,canopyYaw}=tree.userData;
+    tree.scale.setScalar(Math.sqrt(lawnArea*.70/canopyArea));
+    tree.rotation.y=canopyYaw;
+    tree.position.set(centerX,.014,centerZ);
+    group.add(tree);
+  }).catch(error=>{
+    if (!signal.aborted) console.warn('Courtyard oak could not be loaded',error);
   });
-  let crownIndex=0,grassIndex=0;
-  for (const {x,z,size} of trees) {
-    const bed=Array.from({length:64},(_,i)=>{
-      const theta=i*2*Math.PI/64;
-      const radius=1+.09*Math.sin(theta*3+x)+.045*Math.sin(theta*7-z);
-      return new T.Vector2(radius*Math.cos(theta),radius*Math.sin(theta));
-    });
-    const oval=new T.Mesh(new T.ShapeGeometry(outline(new T.Shape(),bed)),soil);
-    oval.rotation.x=-Math.PI/2;
-    place(oval,x,.025,z,3.05*size,2.08*size,1);
-    const shade=new T.Mesh(new T.PlaneGeometry(1,1),shadowMaterial);
-    shade.rotation.set(-Math.PI/2,0,.32);
-    place(shade,x+1.36*size,.029,z+.72*size,6.4*size,4.2*size,1);
-    const foot=new T.Vector3(x,.03,z);
-    const bend=new T.Vector3(x+.11*size,1.55*size,z-.12*size);
-    const fork=new T.Vector3(x-.23*size,2.83*size,z+.17*size);
-    branch(foot,bend,.16*size);
-    branch(bend,fork,.113*size);
-    for (let arm=0;arm<arms;arm++) {
-      const angle=arm*2.399+x;
-      const span=(.88+random()*.95)*size;
-      const base=bend.clone().lerp(fork,.44+arm*.08);
-      const elbow=base.clone().add(new T.Vector3(Math.cos(angle)*span,.63*size,Math.sin(angle)*span));
-      const tip=elbow.clone().add(new T.Vector3(Math.cos(angle)*size*.78,(.48+random()*.72)*size,Math.sin(angle)*size*.78));
-      branch(base,elbow,.073*size);
-      branch(elbow,tip,.041*size);
-      for (let shoot=0;shoot<shoots;shoot++) {
-        const at=elbow.clone().lerp(tip,.18+.12*shoot);
-        const fan=angle+(shoot%2?-.91:.91)*(1-.068*shoot);
-        const reach=(.46+random()*.52)*size;
-        const twig=at.clone().add(new T.Vector3(Math.cos(fan)*reach,(.20+random()*.35)*size,Math.sin(fan)*reach));
-        branch(at,twig,.012*size);
-        for (let l=0;l<leaves;l++) {
-          const theta=random()*Math.PI*2;
-          const orbit=Math.sqrt(random())*.42*size;
-          const extent=(.115+random()*.13)*size;
-          transform.position.copy(at).lerp(twig,.34+random()*.84);
-          transform.position.x+=Math.cos(theta)*orbit;
-          transform.position.z+=Math.sin(theta)*orbit;
-          transform.position.y+=(random()-.49)*.47*size;
-          transform.rotation.set((random()-.5)*1.3,theta,(random()-.5)*1.65);
-          transform.scale.setScalar(extent);
-          transform.updateMatrix();
-          crowns.setMatrixAt(crownIndex,transform.matrix);
-          crowns.setColorAt(crownIndex++,leafColors[Math.floor(random()*leafColors.length)]);
-        }
-      }
-    }
-    for (let blade=0;blade<210;blade++) {
-      const angle=random()*Math.PI*2;
-      const radius=Math.sqrt(random())*.91*size;
-      const height=(.16+random()*.48)*size;
-      transform.position.set(x+Math.cos(angle)*radius*2.9,.026,z+Math.sin(angle)*radius*2);
-      transform.rotation.set(0,random()*Math.PI*2,0);
-      transform.scale.set(.38+random()*.4,height,height);
-      transform.updateMatrix();
-      grasses.setMatrixAt(grassIndex,transform.matrix);
-      grasses.setColorAt(grassIndex++,new T.Color(grassColors[Math.floor(random()*grassColors.length)]));
-    }
-  }
-  const disposeGrain=()=>grain.dispose();
-  gravel.material.addEventListener('dispose',disposeGrain);
-  landscape.add(crowns,grasses);
-  const rockGeometry=new T.IcosahedronGeometry(1,3);
-  const vertices=rockGeometry.getAttribute('position');
-  for (let i=0;i<vertices.count;i++) {
-    const x=vertices.getX(i),y=vertices.getY(i),z=vertices.getZ(i);
-    const ridge=1+.095*Math.sin(9*x+3*z)*Math.cos(6*y-4*z)+.074*Math.sin(8*z+5*y);
-    vertices.setXYZ(i,x*ridge,Math.max(-.65,Math.min(.86,y*ridge)),z*ridge);
-  }
-  rockGeometry.computeVertexNormals();
-  for (const [x,z,w,h,d] of [[-.45,-.7,1.02,.46,.72],[.65,-.27,.68,.31,.55],[-4.5,1.8,.53,.24,.38],[4.1,-4.9,.71,.33,.45]]) {
-    const rock=new T.Mesh(rockGeometry,stone);
-    rock.rotation.set(.15,x,.14);
-    place(rock,x,h*.28,z,w,h,d);
-  }
+  gravel.material.addEventListener('dispose',()=>grain.dispose());
   return group;
+}
+
+async function loadOak(signal            ) {
+  const url=new URL('./garden/oak.glb',import.meta.url);
+  const response=await fetch(url,{signal});
+  if (!response.ok) throw new Error('Oak asset returned HTTP '+response.status);
+  const {GLTFLoader}=await import('./vendor/loaders/GLTFLoader.js');
+  const bytes=await response.arrayBuffer();
+  if (signal.aborted) return null;
+  const {scene}=await new GLTFLoader().parseAsync(bytes,new URL('.',url).href);
+  const textures=new Set           ();
+  scene.traverse(object=>{
+    if (!(object instanceof T.Mesh)) return;
+    const material=object.material                          ;
+    if (material.map && !textures.has(material.map)) {
+      const map=material.map;
+      textures.add(map);
+      material.addEventListener('dispose',()=>map.dispose());
+    }
+  });
+  if (!signal.aborted) return scene;
+  scene.traverse(object=>{
+    if (!(object instanceof T.Mesh)) return;
+    object.geometry.dispose();
+    object.material.dispose();
+  });
+  return null;
 }

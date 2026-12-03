@@ -264,7 +264,8 @@ export function mountGallery(canvas                   , data      , options     
   top.position.set(center.x,sceneHeight,center.z);
   top.rotation.x = Math.PI/2;
   world.add(top);
-  if (courtyard) world.add(courtyardGarden(courtyard),courtyardWindows(courtyard));
+  const courtyardAssets=new AbortController();
+  if (courtyard) world.add(courtyardGarden(courtyard,courtyardAssets.signal),courtyardWindows(courtyard));
 
   if (options.editor) {
     const grid = new T.GridHelper(1,26,0x817e77,0x817e77);
@@ -1033,6 +1034,7 @@ export function mountGallery(canvas                   , data      , options     
       canvas.removeEventListener('pointerleave',clearHover);
       canvas.removeEventListener('webglcontextlost',loseContext);
       canvas.removeEventListener('webglcontextrestored',restoreContext);
+      courtyardAssets.abort();
       clearHover();
       if (document.pointerLockElement===canvas) document.exitPointerLock();
       for (const slot of textures.values()) slot.map?.dispose();
