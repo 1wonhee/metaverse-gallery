@@ -208,6 +208,8 @@ export function mountGallery(canvas                   , data      , options     
   const contact = options.editor ? null : new T.MeshBasicMaterial({color:0x4c463e,map:wallContactTexture(),
     transparent:true,opacity:.15,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
   if (contact?.map) ownedTextures.add(contact.map);
+  const ceilingContact=contact?.clone();
+  if (ceilingContact) ceilingContact.opacity=.11;
   for (const surface of data.surfaces) {
     const {tangent,distance} = surfaceAxes(surface);
     const rotation = -Math.atan2(tangent.z,tangent.x);
@@ -225,6 +227,19 @@ export function mountGallery(canvas                   , data      , options     
       wall.rotation.y = rotation;
       world.add(wall);
       if (!options.editor) obstacles.push(cameraObstacle(surface,part));
+      if (ceilingContact && surface.kind==='wall' && Math.abs(part.top-sceneHeight)<.015) {
+        const depth=.35;
+        for (const side of [1,-1]) {
+          const edge=onSurface(surface,(part.from+part.to)/2,side*(surface.thickness+depth)/2);
+          const shadow=new T.Mesh(new T.PlaneGeometry(width,depth),ceilingContact);
+          const uv=shadow.geometry.getAttribute('uv');
+          for (let i=0;i<uv.count;i++) uv.setX(i,.5);
+          shadow.position.set(edge.x,sceneHeight-.002,edge.z);
+          shadow.rotation.set(Math.PI/2,rotation+(side===1?Math.PI:0),0,'YXZ');
+          shadow.raycast=()=>{};
+          world.add(shadow);
+        }
+      }
       if (contact && part.bottom===0) {
         for (const side of [1,-1]) {
           const outline=onSurface(surface,(part.from+part.to)/2,side*(surface.thickness+contactDepth)/2);

@@ -6,6 +6,7 @@ export function wallFinish(surface        , side       , offset       , height  
   const elevation=T.MathUtils.clamp(height/surface.height,0,1);
   const base=.93+.025*T.MathUtils.smoothstep(height,0,.7)+.025*elevation;
   const contact=.048*(1-T.MathUtils.smoothstep(height,0,.27));
+  const ceilingContact=surface.kind==='wall' ? .031*(1-T.MathUtils.smoothstep(surface.height-height,0,.38)) : 0;
   let wash=0;
   for (const work of works) {
     if (work.side!==side) continue;
@@ -15,7 +16,7 @@ export function wallFinish(surface        , side       , offset       , height  
     const y=(height-work.height-Math.min(.48,work.width*.26))/rise;
     wash=Math.max(wash,Math.exp(-(x*x+y*y)/2));
   }
-  return base-contact+wash*Math.min(.21,spot*.02);
+  return base-contact-ceilingContact+wash*Math.min(.21,spot*.02);
 }
 
 export function finishedWall(surface        , part                                                 ,
@@ -53,14 +54,19 @@ export function downlights(scene      , ceiling       ) {
     points.push(point);
   }
   if (!points.length || scene.appearance.spot<=0) return null;
-  const trim=new T.InstancedMesh(new T.CircleGeometry(.058,20),new T.MeshBasicMaterial({color:0xb6b0a6}),points.length);
-  const lamps=new T.InstancedMesh(new T.CircleGeometry(.039,20),new T.MeshBasicMaterial({color:0xfff8ec,toneMapped:false}),points.length);
+  const trim=new T.InstancedMesh(new T.RingGeometry(.053,.069,24),
+    new T.MeshBasicMaterial({color:0xc4bfb5}),points.length);
+  const recess=new T.InstancedMesh(new T.CircleGeometry(.053,24),
+    new T.MeshBasicMaterial({color:0x514d44,toneMapped:false}),points.length);
+  const lamps=new T.InstancedMesh(new T.CircleGeometry(.035,24),
+    new T.MeshBasicMaterial({color:0xfff6e5,toneMapped:false}),points.length);
   const matrix=new T.Matrix4().makeRotationX(Math.PI/2);
   points.forEach(({x,z},index)=>{
-    trim.setMatrixAt(index,matrix.setPosition(x,ceiling-.009,z));
-    lamps.setMatrixAt(index,matrix.setPosition(x,ceiling-.011,z));
+    trim.setMatrixAt(index,matrix.setPosition(x,ceiling-.006,z));
+    recess.setMatrixAt(index,matrix.setPosition(x,ceiling-.008,z));
+    lamps.setMatrixAt(index,matrix.setPosition(x,ceiling-.010,z));
   });
-  return new T.Group().add(trim,lamps);
+  return new T.Group().add(trim,recess,lamps);
 }
 
 function tileNoise(x       ,y       ,grid       ,seed       ) {
@@ -82,7 +88,8 @@ export function finishTexture(floor        ) {
       const broad=tileNoise(x*5/size,y*5/size,5,31);
       const detail=tileNoise(x*21/size,y*21/size,21,71);
       const grain=tileNoise(x,y,size,313);
-      const value=Math.round(floor ? 248+broad*4+detail*1.8+grain*1.2 : 253+detail*.7+grain*1.2);
+      const aggregate=floor?tileNoise(x*53/size,y*53/size,53,127):0;
+      const value=Math.round(floor ? 248+broad*3.6+detail*1.9+aggregate*1.5+grain*.85 : 253+detail*.7+grain*1.2);
       pixels.set([value,value,value,255],(y*size+x)*4);
     }
   }
