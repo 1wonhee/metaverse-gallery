@@ -1,5 +1,10 @@
                                              
                                                                                     
+export const wallTextAlignments = ['left','center','right','justify']         ;
+export const wallTextDefaults = {titleSize:100,bodySize:100,x:50,y:56,align:'left'}         ;
+                             
+                                                                                                   
+  
                        
              
                              
@@ -8,7 +13,7 @@
                  
                     
                       
-                                      
+                                                           
   
                    
              
@@ -179,6 +184,11 @@ export function validate(value         , forPublish = false)                {
         (s.kind === 'partition' && s.openings.length)) return '벽 또는 파티션의 치수를 확인하세요.';
       if (s.intro!==undefined && (!s.intro || !str(s.intro.artist,120) || !str(s.intro.text,220))) {
         return '벽면 작가명과 서문을 확인하세요.';
+      }
+      const style=s.intro?.style;
+      if (style!==undefined && (!style || !finite(style.titleSize,50,180) || !finite(style.bodySize,50,180) ||
+        !finite(style.x,0,100) || !finite(style.y,0,100) || !wallTextAlignments.includes(style.align))) {
+        return '벽면 글씨 크기, 위치와 정렬을 확인하세요.';
       }
       let edge = 0;
       for (const o of [...s.openings].sort((a,b) => a.offset - b.offset)) {

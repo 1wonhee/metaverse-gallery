@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { EYE_HEIGHT, artworkFrameMargin, collides, length, onSurface, sceneBounds, surfaceAxes, walk, wallParts } from './scene.js';
+import { EYE_HEIGHT, artworkFrameMargin, collides, length, onSurface, sceneBounds, surfaceAxes, walk, wallParts, wallTextDefaults } from './scene.js';
                                              
 import {downlights, finishTexture, finishedWall, printShadowTexture, slimFrame, visitorShadowTexture, wallContactStrip, wallContactTexture} from './gallery-finish.js';
 import {cameraObstacle, cameraSweep, makeVisitorAvatar} from './visitor-avatar.js';
@@ -45,24 +45,59 @@ function artistIntroTexture(intro                                               
   const sheet=document.createElement('canvas');
   sheet.width=1024;
   const ctx=sheet.getContext('2d') ;
-  const textFont='400 38px '+font;
+  const style=intro.style??wallTextDefaults;
+  const title=intro.artist.trim();
+  const body=intro.text.trim();
+  const titleSize=78*style.titleSize/100;
+  const bodySize=38*style.bodySize/100;
+  const lineHeight=54*style.bodySize/100;
+  const textWidth=910;
+  const textFont='400 '+bodySize+'px '+font;
   ctx.font=textFont;
-  const lines         =[];
-  for (const paragraph of intro.text.trim().split(/\n+/).filter(Boolean)) {
+  const lines                             =[];
+  for (const paragraph of body.split(/\n+/).filter(Boolean)) {
     let line='';
-    for (const char of paragraph.trim()) {
-      if (line && ctx.measureText(line+char).width>910) {lines.push(line.trimEnd());line='';}
-      if (line || char!==' ') line+=char;
+    for (const word of paragraph.trim().split(/\s+/)) {
+      const joined=line?line+' '+word:word;
+      if (ctx.measureText(joined).width<=textWidth) {line=joined;continue;}
+      if (line) lines.push({text:line,last:false});
+      line='';
+      for (const char of word) {
+        if (line && ctx.measureText(line+char).width>textWidth) {
+          lines.push({text:line,last:false});
+          line='';
+        }
+        line+=char;
+      }
     }
-    if (line) lines.push(line.trimEnd());
+    if (line) lines.push({text:line,last:true});
   }
-  sheet.height=lines.length?170+lines.length*54:112;
+  const titleBaseline=title?7+titleSize:0;
+  const bodyBaseline=title?titleBaseline+37+bodySize:20+bodySize;
+  sheet.height=Math.ceil(lines.length?bodyBaseline+lines.length*lineHeight+10:titleBaseline+27);
   const color=new T.Color(wallColor);
   ctx.fillStyle=(color.r*.2126+color.g*.7152+color.b*.0722)>.24?'#2d2b27':'#f3f1ed';
-  ctx.font='650 78px '+font;
-  ctx.fillText(intro.artist.trim(),48,85,910);
+  ctx.textAlign=style.align==='justify'?'left':style.align;
+  const start=48;
+  const x=style.align==='center'?start+textWidth/2:style.align==='right'?start+textWidth:start;
+  ctx.font='650 '+titleSize+'px '+font;
+  if (title) ctx.fillText(title,x,titleBaseline,textWidth);
   ctx.font=textFont;
-  lines.forEach((line,index)=>ctx.fillText(line,48,160+index*54,910));
+  lines.forEach(({text,last},index)=>{
+    const y=bodyBaseline+index*lineHeight;
+    const words=text.split(' ');
+    if (style.align!=='justify'||last||words.length<2) {
+      ctx.fillText(text,x,y,textWidth);
+      return;
+    }
+    const widths=words.map(word=>ctx.measureText(word).width);
+    const gap=(textWidth-widths.reduce((sum,width)=>sum+width,0))/(words.length-1);
+    let left=start;
+    words.forEach((word,i)=>{
+      ctx.fillText(word,left,y);
+      left+=widths[i]+gap;
+    });
+  });
   const texture=new T.CanvasTexture(sheet);
   texture.colorSpace=T.SRGBColorSpace;
   return texture;
@@ -260,8 +295,11 @@ export function mountGallery(canvas                   , data      , options     
       const height=width*map.image.height/map.image.width;
       const titleWall=new T.Mesh(new T.PlaneGeometry(width,height),new T.MeshBasicMaterial({map,
         transparent:true,depthWrite:false,toneMapped:false}));
-      const center=onSurface(surface,distance/2,surface.thickness/2+.012);
-      titleWall.position.set(center.x,surface.height*.56,center.z);
+      const style=surface.intro.style??wallTextDefaults;
+      const offset=T.MathUtils.lerp(width/2,distance-width/2,style.x/100);
+      const elevation=T.MathUtils.clamp(surface.height*style.y/100,height/2,surface.height-height/2);
+      const center=onSurface(surface,offset,surface.thickness/2+.012);
+      titleWall.position.set(center.x,elevation,center.z);
       titleWall.rotation.y=rotation;
       titleWall.raycast=()=>{};
       world.add(titleWall);
