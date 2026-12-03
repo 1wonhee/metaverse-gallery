@@ -1,5 +1,5 @@
 {
-  "revision": 5,
+  "revision": 6,
   "scene": {
     "schemaVersion": 1,
     "id": "exhibition",
@@ -101,7 +101,7 @@
         "surfaceId": "f46c791d-a1e7-4a54-91d1-4a1836c6e748",
         "side": 1,
         "width": 1.5,
-        "offset": 6,
+        "offset": 3,
         "height": 1.6,
         "frame": true,
         "caption": true
@@ -109,11 +109,11 @@
       {
         "id": "a46a9d72-c5de-49d4-8fe5-06d5dc871056",
         "artId": "d335b7e5-9a59-44fa-bdf9-023eca2729f9",
-        "surfaceId": "57632356-33f2-4c37-8518-ec92e014a801",
+        "surfaceId": "f46c791d-a1e7-4a54-91d1-4a1836c6e748",
         "side": 1,
         "width": 1.45,
-        "offset": 5.1,
-        "height": 1.6,
+        "offset": 1,
+        "height": 1.58,
         "frame": true,
         "caption": true
       }
