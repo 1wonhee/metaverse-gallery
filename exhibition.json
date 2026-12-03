@@ -1,5 +1,5 @@
 {
-  "revision": 7,
+  "revision": 9,
   "scene": {
     "schemaVersion": 1,
     "id": "exhibition",
@@ -160,7 +160,7 @@
         "artId": "fb045118-e5d7-4a5b-887e-39ec53188389",
         "surfaceId": "f46c791d-a1e7-4a54-91d1-4a1836c6e748",
         "side": 1,
-        "width": 1.45,
+        "width": 1,
         "offset": 8,
         "height": 1.58,
         "frame": true,

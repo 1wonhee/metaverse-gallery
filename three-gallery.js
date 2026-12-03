@@ -5,7 +5,17 @@ import {downlights, finishTexture, finishedWall, printShadowTexture, slimFrame, 
 import {cameraObstacle, cameraSweep, makeVisitorAvatar} from './visitor-avatar.js';
 import {loadVisitorModel} from './visitor-model.js';
 
+let publishedPhotoOrigin         =null;
+export function setPublishedPhotoOrigin(origin    ) {
+  publishedPhotoOrigin=origin;
+}
+
 export function photoUrl(assetId        , variant = 'display') {
+  if (publishedPhotoOrigin) {
+    const path=/^sample-[123]$/.test(assetId)?'/samples/'+assetId+'-'+variant+'.jpg':
+      '/api/assets/'+encodeURIComponent(assetId)+'/'+variant;
+    return new URL(path,publishedPhotoOrigin).href;
+  }
   if (document.documentElement.hasAttribute('data-static-exhibition')) {
     return new URL('./works/'+encodeURIComponent(assetId)+'-'+variant+'.jpg',import.meta.url).href;
   }
