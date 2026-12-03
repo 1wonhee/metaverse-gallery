@@ -72,7 +72,7 @@ export function downlights(scene      , ceiling       ) {
 function tileNoise(x       ,y       ,grid       ,seed       ) {
   const ix=Math.floor(x), iy=Math.floor(y);
   const sample=(col       ,row       )=>{
-    const key=Math.imul(col%grid+1,374761393)^Math.imul(row%grid+1,668265263)^seed;
+    const key=Math.imul((col%grid+grid)%grid+1,374761393)^Math.imul((row%grid+grid)%grid+1,668265263)^seed;
     return ((Math.imul(key^(key>>>13),1274126177)>>>16)/65535)*2-1;
   };
   const u=T.MathUtils.smoothstep(x-ix,0,1), v=T.MathUtils.smoothstep(y-iy,0,1);
@@ -80,27 +80,38 @@ function tileNoise(x       ,y       ,grid       ,seed       ) {
     T.MathUtils.lerp(sample(ix,iy+1),sample(ix+1,iy+1),u),v);
 }
 
-export function finishTexture(floor        ) {
-  const size=floor?256:128;
-  const pixels=new Uint8Array(size*size*4);
-  for (let y=0;y<size;y++) {
-    for (let x=0;x<size;x++) {
-      const broad=tileNoise(x*5/size,y*5/size,5,31);
-      const detail=tileNoise(x*21/size,y*21/size,21,71);
-      const grain=tileNoise(x,y,size,313);
-      const aggregate=floor?tileNoise(x*53/size,y*53/size,53,127):0;
-      const value=Math.round(floor ? 248+broad*3.6+detail*1.9+aggregate*1.5+grain*.85 : 253+detail*.7+grain*1.2);
-      pixels.set([value,value,value,255],(y*size+x)*4);
-    }
-  }
+function repeatTexture(pixels           ,size       ,visual        ) {
   const texture=new T.DataTexture(pixels,size,size);
-  texture.colorSpace=T.SRGBColorSpace;
+  if (visual) texture.colorSpace=T.SRGBColorSpace;
   texture.wrapS=texture.wrapT=T.RepeatWrapping;
   texture.magFilter=T.LinearFilter;
   texture.minFilter=T.LinearMipmapLinearFilter;
   texture.generateMipmaps=true;
   texture.needsUpdate=true;
   return texture;
+}
+
+export function finishTextures(floor        ) {
+  const size=256;
+  const colors=new Uint8Array(size*size*4);
+  const relief=new Uint8Array(size*size*4);
+  for (let y=0;y<size;y++) {
+    for (let x=0;x<size;x++) {
+      const broad=tileNoise(x*4/size,y*4/size,4,31);
+      const drift=tileNoise(x*10/size,y*10/size,10,147);
+      const cloud=tileNoise(x*12/size+drift*.52,y*12/size+broad*.48,12,71);
+      const grit=tileNoise(x*61/size,y*61/size,61,127);
+      const grain=tileNoise(x,y,size,313);
+      const pores=T.MathUtils.smoothstep(-grit,.56,.97);
+      const value=floor?246+broad*4+cloud*3.4+grit*2.25+grain*1.8-pores*6:
+        251+broad*1.6+cloud*1.25+grain*1.65-pores*2.6;
+      const at=(y*size+x)*4;
+      colors.set([value,value-(floor ? .62 : .15),value-(floor ? 1.5 : .55),255],at);
+      relief.set([148+cloud*13+grit*13+grain*9-pores*32,
+        floor?207+cloud*14+grit*7:238+cloud*7+grit*4,255,255],at);
+    }
+  }
+  return {color:repeatTexture(colors,size,true),detail:repeatTexture(relief,size,false)};
 }
 
 export function slimFrame(width       ,height       ,edge       ,depth       ) {

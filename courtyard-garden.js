@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {mergeGeometries} from './vendor/utils/BufferGeometryUtils.js';
 import {onSurface,surfaceAxes} from './scene.js';
                                               
 
@@ -26,89 +27,100 @@ export function roundGalleryFloor(boundary          ,width       ,depth       ,c
   return geometry;
 }
 
-const metal=new T.Color('#494843');
-const sill=new T.Color('#aaa294');
+const sunTravel = new T.Vector2(8,6).normalize();
 
 export function courtyardWindows(ring          ) {
   const windows=new T.Group();
-  const frame=new T.MeshStandardMaterial({color:metal,metalness:.28,roughness:.47});
-  const stone=new T.MeshStandardMaterial({color:sill,roughness:.89});
+  const frame=new T.MeshStandardMaterial({color:'#51514a',metalness:.22,roughness:.39});
+  const stone=new T.MeshStandardMaterial({color:'#b6ad9d',roughness:.86});
   const glass=new T.ShaderMaterial({
     side:T.DoubleSide,transparent:true,depthWrite:false,
     vertexShader:`
-      varying vec2 pane;
-      varying vec3 direction;
+      varying vec3 pointOnGlass;
       varying vec3 facing;
       void main(){
-        pane=uv;
-        vec4 view=modelViewMatrix*vec4(position,1.0);
-        direction=-view.xyz;
-        facing=normalMatrix*normal;
-        gl_Position=projectionMatrix*view;
+        vec4 world=modelMatrix*vec4(position,1.0);
+        pointOnGlass=world.xyz;
+        facing=normalize(mat3(modelMatrix)*normal);
+        gl_Position=projectionMatrix*viewMatrix*world;
       }`,
     fragmentShader:`
-      varying vec2 pane;
-      varying vec3 direction;
+      varying vec3 pointOnGlass;
       varying vec3 facing;
       void main(){
-        float angle=1.0-abs(dot(normalize(direction),normalize(facing)));
-        float edge=pow(angle,2.5);
-        float reflection=smoothstep(.15,.95,pane.y)*(.025+.095*edge);
-        vec3 tint=mix(vec3(.64,.76,.76),vec3(.88,.93,.93),smoothstep(.1,.85,pane.y));
-        gl_FragColor=vec4(tint,.025+reflection+.13*edge);
+        vec3 view=normalize(cameraPosition-pointOnGlass);
+        vec3 perpendicular=normalize(facing);
+        float grazing=1.0-abs(dot(view,perpendicular));
+        vec3 reflected=reflect(-view,perpendicular);
+        float sky=smoothstep(-.12,.65,reflected.y);
+        float horizon=1.0-smoothstep(.0,.36,abs(reflected.y-.12));
+        float fresnel=.024+.24*pow(grazing,3.8);
+        vec3 reflection=mix(vec3(.48,.46,.39),vec3(.61,.76,.86),sky);
+        gl_FragColor=vec4(reflection,fresnel*(.66+.34*sky)+.032*horizon);
         #include <colorspace_fragment>
       }`
   });
   const daylight=new T.ShaderMaterial({
     transparent:true,depthWrite:false,
-    uniforms:{strength:{value:1}},
     vertexShader:`
-      varying vec2 patch;
-      void main(){patch=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-    fragmentShader:`
-      uniform float strength;
+      attribute float sunlight;
+      varying float sun;
       varying vec2 patch;
       void main(){
-        float edge=smoothstep(0.0,.065,patch.x)*(1.0-smoothstep(.935,1.0,patch.x));
-        float falloff=smoothstep(0.0,.06,patch.y)*pow(1.0-patch.y,1.6);
-        gl_FragColor=vec4(.97,.91,.78,.17*edge*falloff*strength);
+        patch=uv;
+        sun=sunlight;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+      }`,
+    fragmentShader:`
+      varying float sun;
+      varying vec2 patch;
+      void main(){
+        float feather=mix(.035,.18,patch.y);
+        float edge=smoothstep(0.0,feather,patch.x)*(1.0-smoothstep(1.0-feather,1.0,patch.x));
+        float falloff=smoothstep(0.0,.075,patch.y)*pow(1.0-patch.y,1.6);
+        vec3 light=mix(vec3(.76,.85,.96),vec3(.98,.88,.70),sun);
+        gl_FragColor=vec4(light,edge*falloff*mix(.09,.29,sun));
         #include <colorspace_fragment>
       }`
   });
+  const frames                   =[],sills                   =[],panes                   =[],patches                   =[];
   for (const surface of ring) {
     const {tangent,normal,distance}=surfaceAxes(surface);
-    const wall=new T.Group();
-    wall.position.set(surface.a.x,0,surface.a.z);
-    wall.rotation.y=-Math.atan2(tangent.z,tangent.x);
-    const box=(width       ,height       ,depth       ,x       ,y       ,material           )=>{
-      const mesh=new T.Mesh(new T.BoxGeometry(width,height,depth),material);
-      mesh.position.set(x,y,0);
-      wall.add(mesh);
-    };
-    const base=.15,top=.08,viewHeight=surface.height-base-top;
+    const rotation=-Math.atan2(tangent.z,tangent.x);
+    const toWorld=(geometry                 )=>geometry.rotateY(rotation).translate(surface.a.x,0,surface.a.z);
+    const box=(width       ,height       ,depth       ,x       ,y       )=>
+      toWorld(new T.BoxGeometry(width,height,depth).translate(x,y,0));
+    const base=.134,top=.067,viewHeight=surface.height-base-top;
     const count=Math.max(1,Math.ceil(distance/2.15));
     const bay=distance/count;
-    box(distance+.015,base,surface.thickness+.07,distance/2,base/2,stone);
-    box(distance+.012,top,surface.thickness,distance/2,surface.height-top/2,frame);
-    for (let i=0;i<=count;i++) {
-      box(i===0||i===count ? .036 : .058,viewHeight,.09,i*bay,base+viewHeight/2,frame);
-      if (i===count) continue;
-      const pane=new T.Mesh(new T.PlaneGeometry(bay,viewHeight),glass);
-      pane.position.set((i+.5)*bay,base+viewHeight/2,0);
-      wall.add(pane);
-      const reach=2.3+Math.max(0,normal.x*.75-normal.z*.65);
+    sills.push(box(distance+.015,base,surface.thickness+.07,distance/2,base/2));
+    frames.push(box(distance+.012,top,surface.thickness,distance/2,surface.height-top/2));
+    const incidence=Math.max(0,-normal.x*sunTravel.x-normal.z*sunTravel.y);
+    const brightness=T.MathUtils.smoothstep(incidence,.06,.95);
+    const reach=1.65+1.75*brightness;
+    const skew=(tangent.x*sunTravel.x+tangent.z*sunTravel.y)*1.48*brightness;
+    for (let i=0;i<count;i++) {
+      frames.push(box(i===0 ? .046 : .056,viewHeight,.087,i*bay,base+viewHeight/2));
+      const pane=new T.PlaneGeometry(bay,viewHeight).translate((i+.5)*bay,base+viewHeight/2,0);
+      panes.push(toWorld(pane));
       const geometry=new T.BufferGeometry();
       geometry.setAttribute('position',new T.Float32BufferAttribute([
-        i*bay+.036,.003,-surface.thickness/2,(i+1)*bay-.036,.003,-surface.thickness/2,
-        (i+1)*bay-.036+reach*.28,.003,-reach,i*bay+.036+reach*.28,.003,-reach
+        i*bay+.037,.004,-surface.thickness/2,(i+1)*bay-.037,.004,-surface.thickness/2,
+        (i+1)*bay-.037+skew,.004,-reach,i*bay+.037+skew,.004,-reach
       ],3));
       geometry.setAttribute('uv',new T.Float32BufferAttribute([0,0,1,0,1,1,0,1],2));
+      geometry.setAttribute('sunlight',new T.Float32BufferAttribute([brightness,brightness,brightness,brightness],1));
       geometry.setIndex([0,1,2,0,2,3]);
-      const light=new T.Mesh(geometry,daylight);
-      light.renderOrder=1;
-      wall.add(light);
+      patches.push(toWorld(geometry));
     }
-    windows.add(wall);
+  }
+  const batches                                  =[[frames,frame],[sills,stone],[panes,glass],[patches,daylight]];
+  for (const [parts,material] of batches) {
+    const geometry=mergeGeometries(parts);
+    for (const part of parts) part.dispose();
+    const mesh=new T.Mesh(geometry,material);
+    if (material===daylight) mesh.renderOrder=1;
+    windows.add(mesh);
   }
   return windows;
 }

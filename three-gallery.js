@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { EYE_HEIGHT, artworkFrameMargin, collides, courtyardGlazing, length, onSurface, roundGalleryBoundary, sceneBounds, surfaceAxes, walk, wallParts, wallTextDefaults } from './scene.js';
                                              
-import {downlights, finishTexture, finishedWall, printShadowTexture, slimFrame, visitorShadowTexture, wallContactStrip, wallContactTexture} from './gallery-finish.js';
+import {downlights, finishTextures, finishedWall, printShadowTexture, slimFrame, visitorShadowTexture, wallContactStrip, wallContactTexture} from './gallery-finish.js';
 import {cameraObstacle, cameraSweep, makeVisitorAvatar} from './visitor-avatar.js';
 import {loadVisitorModel} from './visitor-model.js';
 import {courtyardGarden,courtyardRoof,courtyardWindows,roundGalleryFloor} from './courtyard-garden.js';
@@ -246,15 +246,24 @@ export function mountGallery(canvas                   , data      , options     
   const glazedWalls=new Set(courtyard?.map(surface=>surface.id));
   const captionFont=getComputedStyle(document.documentElement).getPropertyValue('--gallery-font').trim() || 'system-ui, sans-serif';
   if (!options.editor) {
-    white.map=finishTexture(false);
-    white.map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+    const setFinish=(material                       ,isFloor        ,spanX       ,spanY       )=>{
+      const {color,detail}=finishTextures(isFloor);
+      const anisotropy=Math.min(isFloor?8:4,renderer.capabilities.getMaxAnisotropy());
+      for (const texture of [color,detail]) {
+        texture.repeat.set(spanX,spanY);
+        texture.anisotropy=anisotropy;
+        ownedTextures.add(texture);
+      }
+      material.map=color;
+      material.bumpMap=detail;
+      material.roughnessMap=detail;
+      material.bumpScale=isFloor ? .026 : .010;
+      material.roughness=1;
+    };
+    setFinish(white,false,1,1);
+    setFinish(floor,true,roomWidth/3.6,roomDepth/3.6);
     ceiling.emissive.copy(ceiling.color);
-    ceiling.emissiveIntensity=.19;
-    floor.map=finishTexture(true);
-    floor.map.repeat.set(roomWidth/4.2,roomDepth/4.2);
-    floor.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
-    ownedTextures.add(white.map);
-    ownedTextures.add(floor.map);
+    ceiling.emissiveIntensity=courtyard ? .12 : .19;
   }
   const floorGeometry=round?roundGalleryFloor(round,roomWidth,roomDepth,center):new T.PlaneGeometry(roomWidth,roomDepth);
   const physicalFloor = new T.Mesh(floorGeometry,floor);
@@ -282,7 +291,8 @@ export function mountGallery(canvas                   , data      , options     
     if (lamps) world.add(lamps);
   }
 
-  world.add(new T.HemisphereLight(0xfffdfa,options.editor?0xd5cbbd:0xe8e3db,data.appearance.ambient*(options.editor?1:.88)));
+  world.add(new T.HemisphereLight(courtyard?0xf3f7ff:0xfffdfa,options.editor?0xd5cbbd:0xe8e3db,
+    data.appearance.ambient*(options.editor?1:(courtyard ? .77 : .88))));
   const ceilingLight = new T.DirectionalLight(options.editor?0xfff6e8:0xfffaf4,options.editor?.65:.23);
   ceilingLight.position.set(4,8,3);
   world.add(ceilingLight);
