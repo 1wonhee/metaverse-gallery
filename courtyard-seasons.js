@@ -16,7 +16,7 @@ export function seasonsAt(position      ,center      ,start      ) {
   return blend;
 }
 
-function foliageMask(material           ,coverage               ,blend                   ) {
+function foliageMask(material           ,coverage               ,blend                   ,gold=false) {
   material.onBeforeCompile=shader=>{
     shader.uniforms.leafCoverage=coverage;
     shader.vertexShader='attribute float seasonalLeaf; varying float leafOrder;\n'+
@@ -26,11 +26,14 @@ function foliageMask(material           ,coverage               ,blend          
         '#include <alphatest_fragment>\n if (leafOrder>leafCoverage) discard;');
     if (!blend) return;
     shader.uniforms.courtyardSeasons=blend;
-    shader.fragmentShader='uniform vec4 courtyardSeasons;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+    shader.uniforms.goldenLeaves={value:Number(gold)};
+    shader.fragmentShader='uniform vec4 courtyardSeasons; uniform float goldenLeaves;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       float leafTone=dot(diffuseColor.rgb,vec3(.29,.57,.14));
       vec3 budColor=leafTone*vec3(.98,1.34,.51);
       vec3 rustColor=leafTone*mix(vec3(1.92,.31,.12),vec3(2.15,.87,.19),smoothstep(.12,.88,leafOrder));
+      vec3 goldColor=leafTone*mix(vec3(3.3,1.74,.20),vec3(4.25,2.65,.32),smoothstep(.07,.71,leafOrder));
+      rustColor=mix(rustColor,goldColor,goldenLeaves);
       diffuseColor.rgb=mix(diffuseColor.rgb,budColor,courtyardSeasons.x*.85);
       diffuseColor.rgb=mix(diffuseColor.rgb,rustColor,courtyardSeasons.z*.96);
     `);
@@ -58,7 +61,7 @@ function snowySurface(material                       ,snow               ,streng
 }
 
 const springColors=['#f9d8e3','#ffe9ed','#eb9fb6','#fff3e9','#f3bdcd'];
-const autumnColors=['#772721','#a23823','#ce5d2f','#cf853b','#8a4228','#b35425'];
+const autumnColors=['#772721','#a23823','#ce5d2f','#cf853b','#8a4228','#b35425','#c29a3c','#d2a544'];
 
 function seededRandom(seed       ) {
   return ()=>{
@@ -215,7 +218,7 @@ export function makeCourtyardSeasons(group        ,center      ,radius       ,st
   const cover={value:.34},snow={value:0};
   const fallen=groundLeaves(center,radius);
   const groundCapacity=fallen.instanceMatrix.count;
-  const flowerCapacity=2200;
+  const flowerCapacity=3000;
   const colors=['#9ba26b','#7b8f53','#927f54','#8d8b7a'].map(v=>new T.Color(v));
   const blend=new T.Color();
   let flowers                     =null;
@@ -245,11 +248,13 @@ export function makeCourtyardSeasons(group        ,center      ,radius       ,st
     if (shadow!==lastShadow) {lastShadow=shadow;onShadowChange();}
   }
 
-  function addTree(tree        ) {
-    tree.traverse(object=>{
+  function addTree(tree        ,details         ) {
+    const anchors            =[];
+    const prepare=(object           )=>{
       if (!(object instanceof T.Mesh)) return;
       const material=object.material                          ;
-      if (!material.alphaTest) {
+      const fringe=!!object.userData.seasonalFoliage;
+      if (!material.alphaTest && !fringe) {
         snowySurface(material,snow,.86);
         return;
       }
@@ -260,20 +265,22 @@ export function makeCourtyardSeasons(group        ,center      ,radius       ,st
         order.fill((hash>>>0)/4294967296,i,i+6);
       }
       object.geometry.setAttribute('seasonalLeaf',new T.BufferAttribute(order,1));
-      foliageMask(material,cover,state);
+      foliageMask(material,cover,state,fringe);
       const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,map:material.map,
         alphaTest:material.alphaTest,side:material.side});
       foliageMask(depth,cover);
       object.customDepthMaterial=depth;
       material.addEventListener('dispose',()=>depth.dispose());
-      if (!flowers && position.count) {
-        const anchors=canopyPoints(object,group);
-        flowers=blossomClusters(anchors,flowerCapacity);
-        springFall=windfall(anchors,center,radius,true);
-        autumnFall=windfall(anchors,center,radius,false);
-        group.add(flowers,springFall.mesh,autumnFall.mesh);
-      }
-    });
+      anchors.push(...canopyPoints(object,group));
+    };
+    tree.traverse(prepare);
+    details?.traverse(prepare);
+    if (anchors.length) {
+      flowers=blossomClusters(anchors,flowerCapacity);
+      springFall=windfall(anchors,center,radius,true);
+      autumnFall=windfall(anchors,center,radius,false);
+      group.add(flowers,springFall.mesh,autumnFall.mesh);
+    }
     apply();
   }
 

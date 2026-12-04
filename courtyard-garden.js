@@ -295,6 +295,125 @@ function lawnEdge(rim            ,center      ) {
   return grass;
 }
 
+function taperedWood(path                   ,thickness       ,segments       ,sides       ,root=false) {
+  const wood=new T.TubeGeometry(path,segments,thickness,sides);
+  const positions=wood.getAttribute('position'),uv=wood.getAttribute('uv');
+  const point=new T.Vector3();
+  const barkRepeat=path.getLength()/2.8;
+  for (let i=0;i<=segments;i++) {
+    const along=i/segments;
+    const center=path.getPointAt(along);
+    const taper=.035+.965*(1-along)**(root?1.65:1.23);
+    for (let j=0;j<=sides;j++) {
+      const index=i*(sides+1)+j;
+      const grain=1+.11*Math.sin(j*2*Math.PI/sides*3+along*5);
+      point.fromBufferAttribute(positions,index).sub(center).multiplyScalar(taper*grain).add(center);
+      positions.setXYZ(index,point.x,point.y,point.z);
+      uv.setXY(index,j/sides,along*barkRepeat);
+    }
+  }
+  wood.computeVertexNormals();
+  return wood;
+}
+
+function dressOldOak(tree        ,yard        ,center      ,crownRadius       ) {
+  let bark                                                          ;
+  tree.traverse(obj=>{
+    if (obj instanceof T.Mesh && !obj.material.alphaTest) bark=obj;
+  });
+  if (!bark) return;
+  const trunk=bark;
+  tree.updateWorldMatrix(true,true);
+  const positions=trunk.geometry.getAttribute('position');
+  const barkPoints            =[];
+  for (let i=0;i<positions.count;i+=2) {
+    barkPoints.push(yard.worldToLocal(trunk.localToWorld(new T.Vector3().fromBufferAttribute(positions,i))));
+  }
+  const top=barkPoints.reduce((height,point)=>Math.max(height,point.y),0);
+  const turn=Math.PI*2;
+  const width=Math.min(1.35,crownRadius/11.5);
+  let seed=7641;
+  const random=()=>{
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    return seed/4294967296;
+  };
+  const at=(angle       ,radius       ,y       )=>new T.Vector3(center.x+Math.cos(angle)*radius,y,center.z+Math.sin(angle)*radius);
+  const wood                   =[];
+  const leaves         =[],colors         =[];
+  const greens=['#354a27','#48652c','#567235','#648744','#788e49'].map(color=>new T.Color(color));
+
+  for (let i=0;i<9;i++) {
+    const angle=i*turn/9+(random()-.5)*.36;
+    const length=width*(2.9+random()*1.65);
+    const start=at(angle,.37*width,(.74+random()*.78)*width);
+    const path=new T.CatmullRomCurve3([start,at(angle,.94*width,.70*width),
+      at(angle+.15,length*.52,.21*width),at(angle+.25,length,-.07)]);
+    wood.push(taperedWood(path,(.31+random()*.24)*width,10,9,true));
+  }
+  for (let i=0;i<16;i++) {
+    const angle=i*turn/16+(random()-.5)*.31;
+    const reach=crownRadius*(.55+random()*.29);
+    const elevation=top*(.28+random()*.36);
+    const joint=at(angle,reach*.36,elevation*.93);
+    const start=barkPoints.reduce((best,p)=>p.distanceToSquared(joint)<best.distanceToSquared(joint)?p:best);
+    const path=new T.CatmullRomCurve3([
+      start.clone().lerp(at(angle,0,start.y),.055),at(angle-.15,reach*.64,elevation*1.07),
+      at(angle+.08,reach*.93,elevation*.93),at(angle+.13,reach,elevation*.72)
+    ]);
+    wood.push(taperedWood(path,(.12+random()*.13)*width,12,7));
+    for (let spray=0;spray<5;spray++) {
+      const fork=path.getPointAt(.46+spray*.12);
+      const curveAngle=angle+(random()-.5)*.39;
+      const outer=Math.min(reach+width*(.26+random()*1.8),crownRadius*.97);
+      const longDrop=spray===2 || (spray===4 && i%3!==0);
+      const low=longDrop?(1.45+random()*1.55)*width:Math.max(1.4*width,fork.y-(1.45+random()*3.15)*width);
+      const vine=new T.CatmullRomCurve3([fork,at(curveAngle,outer*.94,T.MathUtils.lerp(low,fork.y,.60)),
+        at(curveAngle+.045,outer,low)]);
+      wood.push(taperedWood(vine,(.019+random()*.023)*width,8,5));
+      for (let leaf=0;leaf<38;leaf++) {
+        const along=.12+.87*(leaf+random())/38;
+        const axis=vine.getTangentAt(along);
+        const point=vine.getPointAt(along);
+        const spread=(.065+random()*.29)*width;
+        point.x+=(random()-.5)*spread;
+        point.z+=(random()-.5)*spread;
+        const twist=random()*turn;
+        const across=new T.Vector3(Math.cos(twist),0,Math.sin(twist));
+        const fan=leaf%4===0;
+        const length=(.20+random()*.34)*width;
+        const halfWidth=length*(fan?.37:.115);
+        const begin=point.clone().addScaledVector(axis,-length*.31);
+        const tip=point.clone().addScaledVector(axis,length*.69).addScaledVector(across,(random()-.5)*length*.61);
+        const left=point.clone().addScaledVector(axis,length*(fan?.49:.12)).addScaledVector(across,-halfWidth);
+        const right=point.clone().addScaledVector(axis,length*(fan?.56:.16)).addScaledVector(across,halfWidth);
+        const color=greens[Math.floor(random()*greens.length)];
+        for (const vertex of [begin,left,tip,begin,tip,right]) {
+          leaves.push(vertex.x,vertex.y,vertex.z);
+          colors.push(color.r,color.g,color.b);
+        }
+      }
+    }
+  }
+
+  const barkGeometry=mergeGeometries(wood);
+  for (const part of wood) part.dispose();
+  const ribs=new T.Mesh(barkGeometry,trunk.material);
+  ribs.name='Old oak roots and drooping boughs';
+  const foliage=new T.BufferGeometry();
+  foliage.setAttribute('position',new T.Float32BufferAttribute(leaves,3));
+  foliage.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  foliage.computeVertexNormals();
+  const fringe=new T.Mesh(foliage,new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.78}));
+  fringe.name='Willow drape and fan leaves';
+  fringe.userData.seasonalFoliage=true;
+  const details=new T.Group().add(ribs,fringe);
+  details.traverse(object=>{
+    if (object instanceof T.Mesh) object.castShadow=object.receiveShadow=true;
+  });
+  yard.add(details);
+  return details;
+}
+
 export function courtyardGarden(ring          ,signal            ,onTreeReady         ,light                  ,start       ) {
   const group=new T.Group();
   const points=ring.map(s=>new T.Vector2(s.a.x,-s.a.z));
@@ -327,7 +446,10 @@ export function courtyardGarden(ring          ,signal            ,onTreeReady   
   const grass=lawnEdge(lawnPoints,center);
   group.add(lawn,grass);
   const lawnArea=Math.abs(T.ShapeUtils.area(lawnPoints));
-  const seasons=start?makeCourtyardSeasons(group,center,Math.sqrt(lawnArea/Math.PI),start,
+  const lawnRadius=Math.sqrt(lawnArea/Math.PI);
+  const lawnCenter=new T.Vector2(centerX,-centerZ);
+  const crownRadius=Math.min(...lawnPoints.map(point=>point.distanceTo(lawnCenter)));
+  const seasons=start?makeCourtyardSeasons(group,center,lawnRadius,start,
     lawn.material,gravel.material,grass,onTreeReady):null;
 
   const sky=new T.Mesh(new T.SphereGeometry(98,30,15),new T.ShaderMaterial({
@@ -387,7 +509,8 @@ export function courtyardGarden(ring          ,signal            ,onTreeReady   
   void loadOak(signal).then(tree=>{
     if (!tree) return;
     const {canopyArea,canopyYaw}=tree.userData;
-    tree.scale.setScalar(Math.sqrt(lawnArea*.70/canopyArea));
+    const size=Math.sqrt(lawnArea*(start ? .86 : .70)/canopyArea);
+    tree.scale.set(size,size*(start?1.15:1),size);
     tree.rotation.y=canopyYaw;
     tree.position.set(centerX,.014,centerZ);
     tree.traverse(object=>{
@@ -396,7 +519,8 @@ export function courtyardGarden(ring          ,signal            ,onTreeReady   
       object.receiveShadow=true;
     });
     group.add(tree);
-    seasons?.addTree(tree);
+    const details=start?dressOldOak(tree,group,center,crownRadius):undefined;
+    seasons?.addTree(tree,details);
     onTreeReady();
   }).catch(error=>{
     if (!signal.aborted) console.warn('Courtyard oak could not be loaded',error);
