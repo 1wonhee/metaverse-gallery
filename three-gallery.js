@@ -6,17 +6,7 @@ import {cameraObstacle, cameraSweep, makeVisitorAvatar} from './visitor-avatar.j
 import {loadVisitorModel} from './visitor-model.js';
 import {courtyardGarden,courtyardLighting,courtyardRoof,courtyardSun,courtyardWindows,roundGalleryFloor} from './courtyard-garden.js';
 
-let publishedPhotoOrigin         =null;
-export function setPublishedPhotoOrigin(origin    ) {
-  publishedPhotoOrigin=origin;
-}
-
 export function photoUrl(assetId        , variant = 'display') {
-  if (publishedPhotoOrigin) {
-    const path=/^sample-[123]$/.test(assetId)?'/samples/'+assetId+'-'+variant+'.jpg':
-      '/api/assets/'+encodeURIComponent(assetId)+'/'+variant;
-    return new URL(path,publishedPhotoOrigin).href;
-  }
   if (document.documentElement.hasAttribute('data-static-exhibition')) {
     return new URL('./works/'+encodeURIComponent(assetId)+'-'+variant+'.jpg',import.meta.url).href;
   }
@@ -294,7 +284,7 @@ export function mountGallery(canvas                   , data      , options     
   top.rotation.x = Math.PI/2;
   world.add(top);
   const courtyardAssets=new AbortController();
-  let updateSeason                                ;
+  let updateSeason                                           ;
   if (courtyard && sunlight) {
     const garden=courtyardGarden(courtyard,courtyardAssets.signal,()=>{
       if (sunlight.castShadow) renderer.shadowMap.needsUpdate=true;
@@ -302,8 +292,8 @@ export function mountGallery(canvas                   , data      , options     
     updateSeason=garden.updateSeason;
     world.add(garden.group,courtyardWindows(courtyard,daylight),sunlight,sunlight.target);
   }
-  const renderGallery=()=>{
-    updateSeason?.(position);
+  const renderGallery=(now=performance.now())=>{
+    updateSeason?.(position,now);
     renderer.render(world,camera);
   };
 
@@ -940,7 +930,7 @@ export function mountGallery(canvas                   , data      , options     
     if (!active && now-fpsStamp < 110) return;
     fpsStamp=now;
     updateResources(now);
-    renderGallery();
+    renderGallery(now);
     updateNearby(now);
     if (active && !modal) updateCaptionHints(now);
   }

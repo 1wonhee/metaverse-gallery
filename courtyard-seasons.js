@@ -57,74 +57,171 @@ function snowySurface(material                       ,snow               ,streng
   };
 }
 
-function groundLeaves(center      ,radius       ) {
+const springColors=['#f9d8e3','#ffe9ed','#eb9fb6','#fff3e9','#f3bdcd'];
+const autumnColors=['#772721','#a23823','#ce5d2f','#cf853b','#8a4228','#b35425'];
+
+function seededRandom(seed       ) {
+  return ()=>{
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    return seed/4294967296;
+  };
+}
+
+function leafShape() {
   const shape=new T.Shape();
-  shape.moveTo(0,0);shape.quadraticCurveTo(.10,.06,.02,.19);
-  shape.quadraticCurveTo(-.08,.07,0,0);
-  const leaf=new T.InstancedMesh(new T.ShapeGeometry(shape,4),
-    new T.MeshStandardMaterial({side:T.DoubleSide,roughness:1}),680);
+  shape.moveTo(0,-.11);
+  shape.lineTo(.016,-.055);shape.lineTo(.043,-.042);shape.lineTo(.036,-.018);
+  shape.lineTo(.071,.009);shape.lineTo(.049,.027);shape.lineTo(.055,.05);
+  shape.lineTo(.027,.066);shape.lineTo(0,.105);
+  shape.lineTo(-.026,.066);shape.lineTo(-.056,.048);shape.lineTo(-.048,.024);
+  shape.lineTo(-.068,.008);shape.lineTo(-.036,-.021);shape.lineTo(-.046,-.043);
+  shape.lineTo(-.012,-.056);shape.closePath();
+  const geometry=new T.ShapeGeometry(shape);
+  const positions=geometry.getAttribute('position');
+  for (let i=0;i<positions.count;i++) positions.setZ(i,.023-Math.abs(positions.getX(i))*.56);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function petalShape() {
+  const petal=new T.BufferGeometry();
+  petal.setAttribute('position',new T.Float32BufferAttribute([
+    0,0,0, -.05,.067,.007, -.036,.132,.019, -.012,.149,.025, 0,.139,.025,
+    .012,.149,.025, .036,.132,.019, .05,.067,.007, 0,.08,-.019
+  ],3));
+  petal.setIndex([0,8,1,1,8,2,2,8,3,3,8,4,4,8,5,5,8,6,6,8,7,7,8,0]);
+  petal.computeVertexNormals();
+  return petal;
+}
+
+function seasonInstances(geometry                 ,colors         ,capacity       ) {
+  const mesh=new T.InstancedMesh(geometry,
+    new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.91}),capacity);
+  const palette=colors.map(color=>new T.Color(color));
+  for (let i=0;i<capacity;i++) mesh.setColorAt(i,palette[i%palette.length]);
+  mesh.receiveShadow=true;
+  return mesh;
+}
+
+function groundLeaves(center      ,radius       ) {
+  const leaf=seasonInstances(leafShape(),autumnColors,2300);
   const stamp=new T.Object3D();
-  const colors=['#7b3321','#a45e31','#ab4d26','#bd864a','#784737'].map(v=>new T.Color(v));
+  const random=seededRandom(185);
+  const drifts=Array.from({length:10},(_,i)=>({
+    angle:i*2.39996, distance:.29+random()*.48, spread:.10+random()*.11
+  }));
   for (let i=0;i<leaf.count;i++) {
-    const angle=i*2.39996;
-    const radiusAt=radius*(.24+.67*Math.sqrt((i*.618)%1));
-    stamp.position.set(center.x+Math.cos(angle)*radiusAt,.027+(i%5)*.0006,center.z+Math.sin(angle)*radiusAt);
-    stamp.rotation.set(-Math.PI/2,0,i*1.51);
-    stamp.scale.setScalar(.46+(i%19)*.061);
+    const drift=drifts[i%drifts.length];
+    const clustered=i%5!==0;
+    const angle=clustered?drift.angle+(random()-.5)*.78:random()*turn;
+    const distance=clustered?drift.distance+(random()+random()-1)*drift.spread:Math.sqrt(random())*.97;
+    const radiusAt=radius*distance;
+    stamp.position.set(center.x+Math.cos(angle)*radiusAt,.027+random()*.016,center.z+Math.sin(angle)*radiusAt);
+    stamp.rotation.set(-Math.PI/2+(random()-.5)*.34,0,random()*turn);
+    stamp.scale.setScalar(.69+random()*1.05);
     stamp.updateMatrix();
     leaf.setMatrixAt(i,stamp.matrix);
-    leaf.setColorAt(i,colors[i%colors.length]);
   }
   leaf.computeBoundingSphere();
-  leaf.receiveShadow=true;
   leaf.count=0;
   return leaf;
 }
 
-function blossomClusters(canopy       ,group        ) {
-  const petals                   =[];
-  for (let i=0;i<5;i++) {
-    const petal=new T.BufferGeometry();
-    petal.setAttribute('position',new T.Float32BufferAttribute([
-      0,0,0, -.05,.067,.007, -.036,.132,.019, 0,.153,.025, .036,.132,.019, .05,.067,.007, 0,.08,-.019
-    ],3));
-    petal.setIndex([0,6,1,1,6,2,2,6,3,3,6,4,4,6,5,5,6,0]);
-    petal.computeVertexNormals();
-    petal.rotateZ(i*turn/5);
-    petals.push(petal);
-  }
-  const flower=mergeGeometries(petals);
-  for (const petal of petals) petal.dispose();
-  const flowers=new T.InstancedMesh(flower,new T.MeshStandardMaterial({roughness:.83,side:T.DoubleSide}),660);
+function canopyPoints(canopy       ,group        ) {
   const position=canopy.geometry.getAttribute('position');
   canopy.updateWorldMatrix(true,false);
   group.updateWorldMatrix(true,false);
+  const points            =[];
+  for (let i=0;i<position.count;i+=6) {
+    const point=new T.Vector3().fromBufferAttribute(position,i);
+    points.push(group.worldToLocal(canopy.localToWorld(point)));
+  }
+  return points;
+}
+
+function blossomClusters(anchors            ,capacity       ) {
+  const petals                   =[];
+  for (let i=0;i<5;i++) petals.push(petalShape().rotateZ(i*turn/5));
+  const flower=mergeGeometries(petals);
+  for (const petal of petals) petal.dispose();
+  const flowers=seasonInstances(flower,springColors,capacity);
   const stamp=new T.Object3D();
-  const colors=['#f5d6dd','#ffe9eb','#f3bac7','#fff1df'].map(v=>new T.Color(v));
-  for (let i=0;i<flowers.count;i++) {
-    const at=((i*673+537)%Math.floor(position.count/6))*6;
-    stamp.position.fromBufferAttribute(position,at);
-    group.worldToLocal(canopy.localToWorld(stamp.position));
-    stamp.rotation.set(i*.731,i*1.271,i*.133);
-    stamp.scale.setScalar(.72+(i%17)*.061);
+  const random=seededRandom(752);
+  for (let i=0;i<capacity;i++) {
+    const anchor=anchors[(Math.floor(i/2)*673+537)%anchors.length];
+    stamp.position.copy(anchor);
+    stamp.position.x+=(random()-.5)*.45;
+    stamp.position.y+=(random()-.5)*.42;
+    stamp.position.z+=(random()-.5)*.45;
+    stamp.rotation.set(random()*turn,random()*turn,random()*turn);
+    stamp.scale.setScalar(.83+random()*1.18);
     stamp.updateMatrix();
     flowers.setMatrixAt(i,stamp.matrix);
-    flowers.setColorAt(i,colors[i%colors.length]);
   }
   flowers.computeBoundingSphere();
-  flowers.receiveShadow=true;
   flowers.count=0;
   return flowers;
+}
+
+function windfall(anchors            ,center      ,radius       ,spring        ) {
+  const random=seededRandom(spring?377:841);
+  const capacity=spring?190:160;
+  const mesh=seasonInstances(spring?petalShape().translate(0,-.075,0):leafShape(),
+    spring?springColors:autumnColors,capacity);
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  mesh.frustumCulled=false;
+  mesh.count=0;
+  const sources=anchors.filter(anchor=>anchor.y>1.35);
+  const flakes=Array.from({length:capacity},()=>({
+    origin:(sources.length?sources:anchors)[Math.floor(random()*(sources.length||anchors.length))],
+    offset:random(), period:(spring?4.8:3.9)+random()*4.2,
+    sway:.24+random()*.46, drift:.6+random()*1.34,
+    heading:random()*turn, size:(spring?.54:.80)+random()*(spring?.63:.82)
+  }));
+  const stamp=new T.Object3D();
+  let time=0;
+  let nextUpdate=-1;
+  return {
+    mesh,
+    update(amount       ,dt       ) {
+      const count=Math.ceil(capacity*amount);
+      if (!count) {mesh.count=0;nextUpdate=-1;return;}
+      time+=dt;
+      if (time+.001<nextUpdate && mesh.count===count) return;
+      nextUpdate=time+1/30;
+      mesh.count=count;
+      for (let i=0;i<count;i++) {
+        const {origin,offset,period,sway,drift,heading,size}=flakes[i];
+        const progress=(time/period+offset)%1;
+        const flutter=Math.sin(progress*turn*2+heading);
+        const x=origin.x-center.x+progress*drift+flutter*sway;
+        const z=origin.z-center.z+progress*drift*.44+Math.cos(progress*turn*1.5+heading)*sway;
+        const within=Math.min(1,radius*.965/Math.max(.001,Math.hypot(x,z)));
+        stamp.position.set(center.x+x*within,T.MathUtils.lerp(origin.y,.047,progress),center.z+z*within);
+        stamp.rotation.set(heading+progress*turn*1.8,flutter*.95,heading-progress*turn);
+        const envelope=T.MathUtils.smoothstep(progress,0,.09)*(1-T.MathUtils.smoothstep(progress,.88,1));
+        stamp.scale.setScalar(size*envelope*T.MathUtils.clamp((capacity*amount-i)/7,0,1));
+        stamp.updateMatrix();
+        mesh.setMatrixAt(i,stamp.matrix);
+      }
+      mesh.instanceMatrix.needsUpdate=true;
+    }
+  };
 }
 
 export function makeCourtyardSeasons(group        ,center      ,radius       ,start      ,
   lawn                       ,gravel                       ,grass                ,onShadowChange         ) {
   const state={value:seasonsAt(start,center,start)};
-  const cover={value:.46},snow={value:0};
+  const cover={value:.34},snow={value:0};
   const fallen=groundLeaves(center,radius);
+  const groundCapacity=fallen.instanceMatrix.count;
+  const flowerCapacity=2200;
   const colors=['#9ba26b','#7b8f53','#927f54','#8d8b7a'].map(v=>new T.Color(v));
   const blend=new T.Color();
   let flowers                     =null;
+  let springFall                                      ;
+  let autumnFall                                      ;
+  let previousTime                 ;
   let lastX=Infinity,lastZ=Infinity,lastShadow=-1;
   group.add(fallen);
   snowySurface(lawn,snow,1);
@@ -132,7 +229,7 @@ export function makeCourtyardSeasons(group        ,center      ,radius       ,st
 
   function apply() {
     const {x:spring,y:summer,z:autumn,w:winter}=state.value;
-    cover.value=.46*spring+summer+.68*autumn;
+    cover.value=.34*spring+summer+.68*autumn;
     snow.value=winter;
     blend.setRGB(0,0,0);
     colors.forEach((color,i)=>{
@@ -142,8 +239,8 @@ export function makeCourtyardSeasons(group        ,center      ,radius       ,st
     lawn.color.copy(blend);
     (grass.material                          ).color.setRGB(1-winter*.17,1-winter*.13,1-winter*.06);
     grass.visible=winter<.79;
-    fallen.count=Math.round(680*autumn);
-    if (flowers) flowers.count=Math.round(660*spring);
+    fallen.count=Math.round(groundCapacity*autumn);
+    if (flowers) flowers.count=Math.round(flowerCapacity*spring);
     const shadow=Math.round(cover.value*7);
     if (shadow!==lastShadow) {lastShadow=shadow;onShadowChange();}
   }
@@ -169,19 +266,29 @@ export function makeCourtyardSeasons(group        ,center      ,radius       ,st
       foliageMask(depth,cover);
       object.customDepthMaterial=depth;
       material.addEventListener('dispose',()=>depth.dispose());
-      flowers=blossomClusters(object,group);
-      group.add(flowers);
+      if (!flowers && position.count) {
+        const anchors=canopyPoints(object,group);
+        flowers=blossomClusters(anchors,flowerCapacity);
+        springFall=windfall(anchors,center,radius,true);
+        autumnFall=windfall(anchors,center,radius,false);
+        group.add(flowers,springFall.mesh,autumnFall.mesh);
+      }
     });
     apply();
   }
 
   apply();
   return {
-    update(position      ) {
-      if (position.x===lastX&&position.z===lastZ) return;
-      lastX=position.x;lastZ=position.z;
-      state.value.copy(seasonsAt(position,center,start));
-      apply();
+    update(position      ,now       ) {
+      if (position.x!==lastX||position.z!==lastZ) {
+        lastX=position.x;lastZ=position.z;
+        state.value.copy(seasonsAt(position,center,start));
+        apply();
+      }
+      const dt=T.MathUtils.clamp((now-(previousTime??now))/1000,0,.05);
+      previousTime=now;
+      springFall?.update(state.value.x,dt);
+      autumnFall?.update(state.value.z,dt);
     },
     addTree,
   };
