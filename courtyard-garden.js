@@ -138,21 +138,21 @@ export function courtyardWindows(ring          ,light                  ,envMap  
     vertexShader:`
       attribute float sunlight;
       varying float sun;
-      varying vec2 patch;
+      varying vec2 lightUV;
       void main(){
-        patch=uv;
+        lightUV=uv;
         sun=sunlight;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
       }`,
     fragmentShader:`
       varying float sun;
-      varying vec2 patch;
+      varying vec2 lightUV;
       uniform float daylightAmount;
       uniform vec3 sunTint;
       void main(){
-        float feather=mix(.035,.18,patch.y);
-        float edge=smoothstep(0.0,feather,patch.x)*(1.0-smoothstep(1.0-feather,1.0,patch.x));
-        float falloff=smoothstep(0.0,.075,patch.y)*pow(1.0-patch.y,1.6);
+        float feather=mix(.035,.18,lightUV.y);
+        float edge=smoothstep(0.0,feather,lightUV.x)*(1.0-smoothstep(1.0-feather,1.0,lightUV.x));
+        float falloff=smoothstep(0.0,.075,lightUV.y)*pow(1.0-lightUV.y,1.6);
         vec3 light=mix(vec3(.72,.82,.96),sunTint,sun);
         gl_FragColor=vec4(light,edge*falloff*mix(.026,.060,sun)*daylightAmount);
         #include <colorspace_fragment>
@@ -354,15 +354,15 @@ function lawnGrass(rim            ,center      ,area       ,bareX       ,bareZ  
       varying float grassFrost;
     `+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
-      vec3 patch=(modelMatrix*instanceMatrix[3]).xyz;
-      float gust=sin(lawnTime*1.13+patch.x*.55+patch.z*.71);
-      float ripple=sin(lawnTime*2.17+patch.x*.82-patch.z*.52);
+      vec3 tuftCenter=(modelMatrix*instanceMatrix[3]).xyz;
+      float gust=sin(lawnTime*1.13+tuftCenter.x*.55+tuftCenter.z*.71);
+      float ripple=sin(lawnTime*2.17+tuftCenter.x*.82-tuftCenter.z*.52);
       float flex=smoothstep(.01,.18,position.y);
       float wind=(.017*gust+.012*ripple)*flex*(1.0-lawnSeasons.w*.81);
       transformed.xz+=vec2(wind,wind*.64);
       grassHeight=flex;
-      grassFrost=smoothstep(.13,.84,.54+.24*sin(patch.x*.83+patch.z*.43)
-        +.19*cos(patch.z*1.25-patch.x*.91));
+      grassFrost=smoothstep(.13,.84,.54+.24*sin(tuftCenter.x*.83+tuftCenter.z*.43)
+        +.19*cos(tuftCenter.z*1.25-tuftCenter.x*.91));
       transformed.y*=1.0-lawnSeasons.w*mix(.61,.92,grassFrost);
     `);
     shader.fragmentShader=`
