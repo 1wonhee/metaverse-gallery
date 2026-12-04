@@ -213,7 +213,7 @@ function windfall(anchors            ,center      ,radius       ,spring        )
 }
 
 export function makeCourtyardSeasons(group        ,center      ,radius       ,start      ,
-  lawn                       ,gravel                       ,grass                ,onShadowChange         ) {
+  lawn                       ,gravel                       ,grassSeasons                  ,onShadowChange         ) {
   const state={value:seasonsAt(start,center,start)};
   const cover={value:.34},snow={value:0};
   const fallen=groundLeaves(center,radius);
@@ -240,8 +240,7 @@ export function makeCourtyardSeasons(group        ,center      ,radius       ,st
       blend.r+=color.r*amount;blend.g+=color.g*amount;blend.b+=color.b*amount;
     });
     lawn.color.copy(blend);
-    (grass.material                          ).color.setRGB(1-winter*.17,1-winter*.13,1-winter*.06);
-    grass.visible=winter<.79;
+    grassSeasons.value.copy(state.value);
     fallen.count=Math.round(groundCapacity*autumn);
     if (flowers) flowers.count=Math.round(flowerCapacity*spring);
     const shadow=Math.round(cover.value*7);

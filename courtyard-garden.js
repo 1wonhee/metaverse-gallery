@@ -247,52 +247,157 @@ function groundGrain() {
   return texture;
 }
 
-function lawnEdge(rim            ,center      ) {
+function lawnTurf() {
+  const size=256;
+  const pixels=new Uint8Array(size*size*4);
+  const shade=(x       ,y       )=>{
+    const key=Math.imul((x&255)+1,374761393)^Math.imul((y&255)+1,668265263);
+    return ((Math.imul(key^(key>>>13),1274126177)>>>16)&65535)/65535;
+  };
+  for (let y=0;y<size;y++) {
+    for (let x=0;x<size;x++) {
+      const strand=.5*shade(x+Math.floor(y/3),y>>2)+.3*shade(x>>1,y>>1)+.2*shade(x,y);
+      const patch=.54+.20*Math.cos(x*2*Math.PI/size+Math.sin(y*2*Math.PI/size))
+        +.17*Math.cos((x+2*y)*2*Math.PI/size);
+      const value=192+46*strand+25*patch;
+      pixels.set([value-3,value,value-8,255],(y*size+x)*4);
+    }
+  }
+  const texture=new T.DataTexture(pixels,size,size);
+  texture.colorSpace=T.SRGBColorSpace;
+  texture.wrapS=texture.wrapT=T.RepeatWrapping;
+  texture.minFilter=T.LinearMipmapLinearFilter;
+  texture.magFilter=T.LinearFilter;
+  texture.generateMipmaps=true;
+  texture.anisotropy=4;
+  texture.needsUpdate=true;
+  return texture;
+}
+
+function distanceToEdge(point          ,ring            ) {
+  let inside=false,min=Infinity;
+  for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
+    const a=ring[j],b=ring[i],dx=b.x-a.x,dy=b.y-a.y;
+    if ((a.y>point.y)!==(b.y>point.y) && point.x<(point.y-a.y)*dx/dy+a.x) inside=!inside;
+    const t=T.MathUtils.clamp(((point.x-a.x)*dx+(point.y-a.y)*dy)/Math.max(.00001,dx*dx+dy*dy),0,1);
+    min=Math.min(min,(point.x-a.x-dx*t)**2+(point.y-a.y-dy*t)**2);
+  }
+  return inside?Math.sqrt(min):-1;
+}
+
+function lawnGrass(rim            ,center      ,area       ,bareX       ,bareZ       ) {
   let seed=2379;
   const random=()=>{
     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
     return seed/4294967296;
   };
   const blades                   =[];
-  for (let i=0;i<7;i++) {
+  const bladeCount=4;
+  const rootColor=new T.Color('#a5a97b');
+  const tipColor=new T.Color('#eef2c4');
+  const positionColor=new T.Color();
+  for (let i=0;i<bladeCount;i++) {
     const blade=new T.BufferGeometry();
-    const height=.06+random()*.08;
-    const spread=.025+random()*.025;
+    const height=.082+random()*.081;
+    const bend=.025+random()*.071;
+    const width=.010+random()*.009;
     blade.setAttribute('position',new T.Float32BufferAttribute([
-      -.012,0,0,.012,0,0,-.008,height*.55,spread*.4,.008,height*.55,spread*.4,.003,height,spread
+      -width*.42,0,0,width*.42,0,0,-width*.5,height*.40,bend*.20,width*.5,height*.40,bend*.20,
+      -width*.27,height*.75,bend*.58,width*.27,height*.75,bend*.58,.001,height,bend
     ],3));
-    blade.setIndex([0,1,2,1,3,2,2,3,4]);
+    blade.setIndex([0,1,2,1,3,2,2,3,4,3,5,4,4,5,6]);
+    const colors=new Float32Array(21);
+    [0,0,.4,.4,.75,.75,1].forEach((fraction,index)=>{
+      positionColor.copy(rootColor).lerp(tipColor,fraction);
+      positionColor.toArray(colors,index*3);
+    });
+    blade.setAttribute('color',new T.BufferAttribute(colors,3));
     blade.computeVertexNormals();
-    blade.rotateY(i*2.4).translate((random()-.5)*.10,0,(random()-.5)*.10);
+    blade.rotateY(i*2.4).translate((random()-.5)*.12,0,(random()-.5)*.12);
     blades.push(blade);
   }
   const tuft=mergeGeometries(blades);
   for (const blade of blades) blade.dispose();
-  const clusters=rim.flatMap((p,i)=>{
-    const next=rim[(i+1)%rim.length];
-    const count=Math.ceil(p.distanceTo(next)*4.6);
-    return Array.from({length:count},(_,index)=>{
-      const t=(index+random())/count;
-      const x=T.MathUtils.lerp(p.x,next.x,t),z=-T.MathUtils.lerp(p.y,next.y,t);
-      const inward=.025+random()*.075;
-      return {x:T.MathUtils.lerp(x,center.x,inward),z:T.MathUtils.lerp(z,center.z,inward)};
+
+  const boundary=new T.Box2().setFromPoints(rim);
+  const spacing=Math.max(.225,Math.sqrt(area/10500));
+  const plot=new T.Vector2();
+  const tileSize=Math.max(2,Math.sqrt(area)/3.5);
+  const tiles=new Map                                           ();
+  for (let y=boundary.min.y;y<boundary.max.y;y+=spacing) {
+    for (let x=boundary.min.x;x<boundary.max.x;x+=spacing) {
+      plot.set(x+random()*spacing,y+random()*spacing);
+      const depth=distanceToEdge(plot,rim);
+      if (depth<.12) continue;
+      const dx=plot.x-center.x,dz=-plot.y-center.z;
+      const soilRadius=Math.hypot(dx/bareX,dz/bareZ);
+      if (soilRadius<1.06 || random()*.28>soilRadius-1.06) continue;
+      const variation=.5+.5*Math.sin(dx*1.9+Math.cos(dz*1.31))*Math.cos(dz*1.54-.45*dx);
+      if (random()<.068+.19*variation*(depth>.8 ? 1 : .30)) continue;
+      const key=Math.floor((plot.x-boundary.min.x)/tileSize)+','+Math.floor((plot.y-boundary.min.y)/tileSize);
+      const plant={x:plot.x,z:-plot.y,depth};
+      const tile=tiles.get(key);
+      if (tile) tile.push(plant);
+      else tiles.set(key,[plant]);
+    }
+  }
+  const time={value:0};
+  const seasons={value:new T.Vector4(0,1,0,0)};
+  const material=new T.MeshStandardMaterial({roughness:.87,side:T.DoubleSide,vertexColors:true});
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.lawnTime=time;
+    shader.uniforms.lawnSeasons=seasons;
+    shader.vertexShader=`
+      uniform float lawnTime;
+      uniform vec4 lawnSeasons;
+      varying float grassHeight;
+      varying float grassFrost;
+    `+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      vec3 patch=(modelMatrix*instanceMatrix[3]).xyz;
+      float gust=sin(lawnTime*1.13+patch.x*.55+patch.z*.71);
+      float ripple=sin(lawnTime*2.17+patch.x*.82-patch.z*.52);
+      float flex=smoothstep(.01,.18,position.y);
+      float wind=(.017*gust+.012*ripple)*flex*(1.0-lawnSeasons.w*.81);
+      transformed.xz+=vec2(wind,wind*.64);
+      grassHeight=flex;
+      grassFrost=smoothstep(.13,.84,.54+.24*sin(patch.x*.83+patch.z*.43)
+        +.19*cos(patch.z*1.25-patch.x*.91));
+      transformed.y*=1.0-lawnSeasons.w*mix(.61,.92,grassFrost);
+    `);
+    shader.fragmentShader=`
+      uniform vec4 lawnSeasons;
+      varying float grassHeight;
+      varying float grassFrost;
+    `+shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      vec3 grassTone=vec3(1.08,1.12,.86)*lawnSeasons.x+vec3(.89,1.02,.83)*lawnSeasons.y
+        +vec3(1.44,.96,.52)*lawnSeasons.z+vec3(1.25,.97,.69)*lawnSeasons.w;
+      diffuseColor.rgb*=grassTone;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72,.80,.84),grassHeight*lawnSeasons.w*grassFrost*.64);
+    `);
+  };
+  const group=new T.Group();
+  group.name='Courtyard grass';
+  const stamp=new T.Object3D();
+  const greens=['#637746','#74824b','#83934e','#526b3b','#7b8350','#839157'].map(v=>new T.Color(v));
+  for (const plants of tiles.values()) {
+    const mesh=new T.InstancedMesh(tuft,material,plants.length);
+    plants.forEach(({x,z,depth},index)=>{
+      const size=.82+random()*.74;
+      stamp.position.set(x,.019,z);
+      stamp.scale.set(size,size*(.74+random()*.44)*T.MathUtils.lerp(1.12,.9,T.MathUtils.smoothstep(depth,0,2)),size);
+      stamp.rotation.y=random()*Math.PI*2;
+      stamp.updateMatrix();
+      mesh.setMatrixAt(index,stamp.matrix);
+      mesh.setColorAt(index,greens[Math.floor(random()*greens.length)]);
     });
-  });
-  const material=new T.MeshStandardMaterial({roughness:1,side:T.DoubleSide});
-  const grass=new T.InstancedMesh(tuft,material,clusters.length);
-  const matrix=new T.Object3D();
-  const colors=['#777c4d','#788453','#91915d','#6d7951','#8a8956'].map(v=>new T.Color(v));
-  clusters.forEach(({x,z},index)=>{
-    const size=.55+random()*.8;
-    matrix.position.set(x,.019,z);
-    matrix.scale.set(size,size*(.55+random()*.7),size);
-    matrix.rotation.y=random()*Math.PI*2;
-    matrix.updateMatrix();
-    grass.setMatrixAt(index,matrix.matrix);
-    grass.setColorAt(index,colors[Math.floor(random()*colors.length)]);
-  });
-  grass.receiveShadow=true;
-  return grass;
+    mesh.computeBoundingSphere();
+    if (mesh.boundingSphere) mesh.boundingSphere.radius+=.06;
+    mesh.receiveShadow=true;
+    group.add(mesh);
+  }
+  return {group,time,seasons};
 }
 
 function taperedWood(path                   ,thickness       ,segments       ,sides       ,root=false) {
@@ -436,21 +541,24 @@ export function courtyardGarden(ring          ,signal            ,onTreeReady   
   const lawnGeometry=new T.ShapeGeometry(outline(new T.Shape(),lawnPoints));
   const lawnUV=lawnGeometry.getAttribute('uv');
   for (let i=0;i<lawnUV.count;i++) lawnUV.setXY(i,lawnUV.getX(i)*2.6,lawnUV.getY(i)*2.6);
+  const turf=lawnTurf();
   const lawn=new T.Mesh(lawnGeometry,new T.MeshStandardMaterial({
-    color:'#879157',roughness:1,map:grain,bumpMap:grain,bumpScale:.012
+    color:'#839154',roughness:.97,map:turf,bumpMap:turf,bumpScale:.007
   }));
+  lawn.material.addEventListener('dispose',()=>turf.dispose());
   lawn.position.y=.019;
   lawn.rotation.x=-Math.PI/2;
   lawn.receiveShadow=true;
   const center={x:centerX,z:centerZ};
-  const grass=lawnEdge(lawnPoints,center);
-  group.add(lawn,grass);
   const lawnArea=Math.abs(T.ShapeUtils.area(lawnPoints));
+  const soilWidth=scale*1.72, soilDepth=scale*1.52;
+  const grass=lawnGrass(lawnPoints,center,lawnArea,soilWidth,soilDepth);
+  group.add(lawn,grass.group);
   const lawnRadius=Math.sqrt(lawnArea/Math.PI);
   const lawnCenter=new T.Vector2(centerX,-centerZ);
   const crownRadius=Math.min(...lawnPoints.map(point=>point.distanceTo(lawnCenter)));
   const seasons=start?makeCourtyardSeasons(group,center,lawnRadius,start,
-    lawn.material,gravel.material,grass,onTreeReady):null;
+    lawn.material,gravel.material,grass.seasons,onTreeReady):null;
 
   const sky=new T.Mesh(new T.SphereGeometry(98,30,15),new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,
@@ -501,7 +609,7 @@ export function courtyardGarden(ring          ,signal            ,onTreeReady   
     color:'#766a52',roughness:1,map:grain,bumpMap:grain,bumpScale:.012
   }));
   soil.position.set(centerX,.024,centerZ);
-  soil.scale.set(scale*1.72,scale*1.52,1);
+  soil.scale.set(soilWidth,soilDepth,1);
   soil.rotation.x=-Math.PI/2;
   soil.receiveShadow=true;
   group.add(soil);
@@ -526,7 +634,10 @@ export function courtyardGarden(ring          ,signal            ,onTreeReady   
     if (!signal.aborted) console.warn('Courtyard oak could not be loaded',error);
   });
   gravel.material.addEventListener('dispose',()=>grain.dispose());
-  return {group,updateSeason:seasons?.update};
+  return {group,updateSeason(position      ,now       ) {
+    grass.time.value=now/1000%6283.185;
+    seasons?.update(position,now);
+  }};
 }
 
 async function loadOak(signal            ) {
