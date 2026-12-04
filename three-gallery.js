@@ -294,12 +294,18 @@ export function mountGallery(canvas                   , data      , options     
   top.rotation.x = Math.PI/2;
   world.add(top);
   const courtyardAssets=new AbortController();
+  let updateSeason                                ;
   if (courtyard && sunlight) {
     const garden=courtyardGarden(courtyard,courtyardAssets.signal,()=>{
       if (sunlight.castShadow) renderer.shadowMap.needsUpdate=true;
-    },daylight);
-    world.add(garden,courtyardWindows(courtyard,daylight),sunlight,sunlight.target);
+    },daylight,round?data.spawn:undefined);
+    updateSeason=garden.updateSeason;
+    world.add(garden.group,courtyardWindows(courtyard,daylight),sunlight,sunlight.target);
   }
+  const renderGallery=()=>{
+    updateSeason?.(position);
+    renderer.render(world,camera);
+  };
 
   if (options.editor) {
     const grid = new T.GridHelper(1,26,0x817e77,0x817e77);
@@ -539,7 +545,7 @@ export function mountGallery(canvas                   , data      , options     
     if (modal && !background && !contextLost && !options.editor) {
       const now=performance.now();
       updateResources(now);
-      renderer.render(world,camera);
+      renderGallery();
     }
   }
   function jumpToArtwork(artId       , placementId        ) {
@@ -880,7 +886,7 @@ export function mountGallery(canvas                   , data      , options     
     positionOpening();
     if (modal && !background && !contextLost && !options.editor) {
       putCamera();
-      renderer.render(world,camera);
+      renderGallery();
     }
   };
   const observer = new ResizeObserver(resize);
@@ -934,7 +940,7 @@ export function mountGallery(canvas                   , data      , options     
     if (!active && now-fpsStamp < 110) return;
     fpsStamp=now;
     updateResources(now);
-    renderer.render(world,camera);
+    renderGallery();
     updateNearby(now);
     if (active && !modal) updateCaptionHints(now);
   }
@@ -993,7 +999,7 @@ export function mountGallery(canvas                   , data      , options     
         if (document.pointerLockElement===canvas) document.exitPointerLock();
       }
       if (!options.editor) {
-        if (value && !background && !contextLost && !fpsStamp) renderer.render(world,camera);
+        if (value && !background && !contextLost && !fpsStamp) renderGallery();
         syncAnimation();
       }
     },

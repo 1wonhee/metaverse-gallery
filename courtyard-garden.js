@@ -3,6 +3,7 @@ import {mergeGeometries} from './vendor/utils/BufferGeometryUtils.js';
 import {DEFAULT_COURTYARD_TIME,onSurface,surfaceAxes} from './scene.js';
                                               
 import {brushedMetal,honedStone} from './gallery-finish.js';
+import {makeCourtyardSeasons} from './courtyard-seasons.js';
 
 function outline(shape       ,points            ) {
   shape.moveTo(points[0].x,points[0].y);
@@ -288,7 +289,7 @@ function lawnEdge(rim            ,center      ) {
   return grass;
 }
 
-export function courtyardGarden(ring          ,signal            ,onTreeReady         ,light                  ) {
+export function courtyardGarden(ring          ,signal            ,onTreeReady         ,light                  ,start       ) {
   const group=new T.Group();
   const points=ring.map(s=>new T.Vector2(s.a.x,-s.a.z));
   const xs=points.map(p=>p.x),ys=points.map(p=>p.y);
@@ -316,7 +317,12 @@ export function courtyardGarden(ring          ,signal            ,onTreeReady   
   lawn.position.y=.019;
   lawn.rotation.x=-Math.PI/2;
   lawn.receiveShadow=true;
-  group.add(lawn,lawnEdge(lawnPoints,{x:centerX,z:centerZ}));
+  const center={x:centerX,z:centerZ};
+  const grass=lawnEdge(lawnPoints,center);
+  group.add(lawn,grass);
+  const lawnArea=Math.abs(T.ShapeUtils.area(lawnPoints));
+  const seasons=start?makeCourtyardSeasons(group,center,Math.sqrt(lawnArea/Math.PI),start,
+    lawn.material,gravel.material,grass,onTreeReady):null;
 
   const sky=new T.Mesh(new T.SphereGeometry(98,30,15),new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,
@@ -372,7 +378,6 @@ export function courtyardGarden(ring          ,signal            ,onTreeReady   
   soil.receiveShadow=true;
   group.add(soil);
 
-  const lawnArea=Math.abs(T.ShapeUtils.area(lawnPoints));
   void loadOak(signal).then(tree=>{
     if (!tree) return;
     const {canopyArea,canopyYaw}=tree.userData;
@@ -385,12 +390,13 @@ export function courtyardGarden(ring          ,signal            ,onTreeReady   
       object.receiveShadow=true;
     });
     group.add(tree);
+    seasons?.addTree(tree);
     onTreeReady();
   }).catch(error=>{
     if (!signal.aborted) console.warn('Courtyard oak could not be loaded',error);
   });
   gravel.material.addEventListener('dispose',()=>grain.dispose());
-  return group;
+  return {group,updateSeason:seasons?.update};
 }
 
 async function loadOak(signal            ) {
