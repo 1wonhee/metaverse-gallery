@@ -1,12 +1,22 @@
 import * as T from 'three';
 import { EYE_HEIGHT, artworkFrameMargin, collides, courtyardGlazing, length, onSurface, roundGalleryBoundary, sceneBounds, surfaceAxes, walk, wallParts, wallTextDefaults } from './scene.js';
                                              
-import {ceilingPaneling, ceilingTextures, downlights, finishCeilingGeometry, finishTextures, finishedWall, printShadowTexture, reflectCourtyardWindows, slimFrame, visitorShadowTexture, wallContactStrip, wallContactTexture} from './gallery-finish.js';
+import {architecturalLightProbe, courtyardWallLighting, ceilingPaneling, ceilingTextures, downlights, finishCeilingGeometry, finishTextures, finishedWall, printShadowTexture, reflectCourtyardWindows, slimFrame, visitorShadowTexture, wallContactStrip, wallContactTexture} from './gallery-finish.js';
 import {cameraObstacle, cameraSweep, makeVisitorAvatar} from './visitor-avatar.js';
 import {loadVisitorModel} from './visitor-model.js';
 import {courtyardGarden,courtyardLighting,courtyardRoof,courtyardSun,courtyardWindows,roundGalleryFloor} from './courtyard-garden.js';
 
+let publishedPhotoOrigin         =null;
+export function setPublishedPhotoOrigin(origin    ) {
+  publishedPhotoOrigin=origin;
+}
+
 export function photoUrl(assetId        , variant = 'display') {
+  if (publishedPhotoOrigin) {
+    const path=/^sample-[123]$/.test(assetId)?'/samples/'+assetId+'-'+variant+'.jpg':
+      '/api/assets/'+encodeURIComponent(assetId)+'/'+variant;
+    return new URL(path,publishedPhotoOrigin).href;
+  }
   if (document.documentElement.hasAttribute('data-static-exhibition')) {
     return new URL('./works/'+encodeURIComponent(assetId)+'-'+variant+'.jpg',import.meta.url).href;
   }
@@ -225,7 +235,7 @@ export function mountGallery(canvas                   , data      , options     
   const white = new T.MeshStandardMaterial({color:data.appearance.wall,roughness:.94,vertexColors:!options.editor});
   const floor = new T.MeshStandardMaterial({color:data.appearance.floor,roughness:options.editor?.93:.83});
   const ceiling = new T.MeshStandardMaterial({color:data.appearance.ceiling, roughness:0.92});
-  const frame = new T.MeshStandardMaterial({color:options.editor?0x242623:0x383733,roughness:options.editor?.77:.87});
+  const frame = new T.MeshStandardMaterial({color:options.editor?0x242623:0x383733,roughness:options.editor?.77:.49,metalness:options.editor?0:.31});
   const frameEdge = .013;
 
   const roomWidth = bounds.maxX-bounds.minX;
@@ -243,6 +253,7 @@ export function mountGallery(canvas                   , data      , options     
     renderer.shadowMap.needsUpdate=true;
     ceiling.shadowSide=T.DoubleSide;
   }
+  let probe                        ;
   const glazedWalls=new Set(courtyard?.map(surface=>surface.id));
   const captionFont=getComputedStyle(document.documentElement).getPropertyValue('--gallery-font').trim() || 'system-ui, sans-serif';
   if (!options.editor) {
@@ -261,13 +272,21 @@ export function mountGallery(canvas                   , data      , options     
       material.bumpScale=bumpScale;
       material.roughness=1;
     };
-    setFinish(white,finishTextures(false),.012);
-    setFinish(floor,finishTextures(true),.013,roomWidth/3.6,roomDepth/3.6);
-    setFinish(ceiling,ceilingTextures(),.010);
+    setFinish(white,finishTextures(false),.006);
+    setFinish(floor,finishTextures(true),.0045,roomWidth/3.6,roomDepth/3.6);
+    setFinish(ceiling,ceilingTextures(),.0045);
     ceilingPaneling(ceiling,center,courtyard,!!(round&&courtyard),daylight.daylight);
-    if (courtyard && round) reflectCourtyardWindows(floor,courtyard,center,daylight.daylight);
+    if (courtyard && round) {
+      probe=architecturalLightProbe(daylight.bearing,daylight.tint,daylight.daylight);
+      ownedTextures.add(probe);
+      floor.envMap=frame.envMap=probe;
+      floor.envMapIntensity=.19;
+      frame.envMapIntensity=.62;
+      courtyardWallLighting(white,center,courtyard,sceneHeight,daylight.bearing,daylight.daylight,daylight.tint);
+      reflectCourtyardWindows(floor,courtyard,center,daylight.daylight,daylight.bearing,daylight.tint);
+    }
     ceiling.emissive.copy(ceiling.color);
-    ceiling.emissiveIntensity=courtyard ? T.MathUtils.lerp(.19,.12,daylight.daylight) : .19;
+    ceiling.emissiveIntensity=courtyard ? T.MathUtils.lerp(.19,.078,daylight.daylight) : .19;
   }
   const floorGeometry=round?roundGalleryFloor(round,roomWidth,roomDepth,center):new T.PlaneGeometry(roomWidth,roomDepth);
   const physicalFloor = new T.Mesh(floorGeometry,floor);
@@ -290,7 +309,7 @@ export function mountGallery(canvas                   , data      , options     
       if (sunlight.castShadow) renderer.shadowMap.needsUpdate=true;
     },daylight,round?data.spawn:undefined);
     updateSeason=garden.updateSeason;
-    world.add(garden.group,courtyardWindows(courtyard,daylight),sunlight,sunlight.target);
+    world.add(garden.group,courtyardWindows(courtyard,daylight,probe),sunlight,sunlight.target);
   }
   const renderGallery=(now=performance.now())=>{
     updateSeason?.(position,now);
@@ -310,11 +329,11 @@ export function mountGallery(canvas                   , data      , options     
   }
 
   const ambientColor=courtyard?new T.Color('#e8e4db').lerp(new T.Color('#eaf1ff'),daylight.daylight):0xfffdfa;
-  const ambientStrength=courtyard?T.MathUtils.lerp(.43,.63,daylight.daylight):.88;
+  const ambientStrength=courtyard?T.MathUtils.lerp(.43,.53,daylight.daylight):.88;
   world.add(new T.HemisphereLight(ambientColor,options.editor?0xd5cbbd:0xe8e3db,
     data.appearance.ambient*(options.editor?1:ambientStrength)));
   const ceilingLight = new T.DirectionalLight(options.editor?0xfff6e8:0xfffaf4,
-    options.editor?.65:(courtyard ? T.MathUtils.lerp(.31,.20,daylight.daylight) : .23));
+    options.editor?.65:(courtyard ? T.MathUtils.lerp(.31,.12,daylight.daylight) : .23));
   ceilingLight.position.set(4,8,3);
   world.add(ceilingLight);
 
@@ -403,7 +422,7 @@ export function mountGallery(canvas                   , data      , options     
   const lightCandidates = [];
   const printShadow = !options.editor && data.placements.length ?
     new T.MeshBasicMaterial({color:0x3d352d,map:printShadowTexture(),transparent:true,
-      opacity:.19,depthWrite:false,toneMapped:false}) : null;
+      opacity:.23,depthWrite:false,toneMapped:false}) : null;
   if (printShadow?.map) ownedTextures.add(printShadow.map);
   for (const p of data.placements) {
     const surface = data.surfaces.find(s => s.id === p.surfaceId);

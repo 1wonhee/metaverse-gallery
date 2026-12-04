@@ -1,10 +1,10 @@
 import * as T from 'three';
 import {collides, onSurface} from './scene.js';
-                                                          
+                                                                 
 
 export function wallFinish(surface        , side       , offset       , height       , works            , spot       ) {
   const elevation=T.MathUtils.clamp(height/surface.height,0,1);
-  const base=.93+.025*T.MathUtils.smoothstep(height,0,.7)+.025*elevation;
+  const base=.94+.026*T.MathUtils.smoothstep(height,0,.7)+.028*elevation;
   const contact=.048*(1-T.MathUtils.smoothstep(height,0,.27));
   const ceilingContact=surface.kind==='wall' ? .031*(1-T.MathUtils.smoothstep(surface.height-height,0,.38)) : 0;
   let wash=0;
@@ -16,7 +16,7 @@ export function wallFinish(surface        , side       , offset       , height  
     const y=(height-work.height-Math.min(.48,work.width*.26))/rise;
     wash=Math.max(wash,Math.exp(-(x*x+y*y)/2));
   }
-  return base-contact-ceilingContact+wash*Math.min(.16,spot*.017);
+  return base-contact-ceilingContact+wash*Math.min(.23,spot*.021);
 }
 
 export function finishedWall(surface        , part                                                 ,
@@ -34,7 +34,7 @@ export function finishedWall(surface        , part                              
     const elevation=(part.bottom+part.top)/2+positions.getY(vertex);
     const side=normals.getZ(vertex);
     const u=surface.a.x*.81+surface.a.z*.53+offset;
-    const coat=tileNoise(u*.58,elevation*1.1,23,502)*.016;
+    const coat=tileNoise(u*.58,elevation*1.1,23,502)*.008;
     const value=side ? wallFinish(surface,side,offset-shift,elevation,works,spot)+coat : .89;
     colors.fill(value,vertex*3,vertex*3+3);
     const horizontal=normals.getX(vertex)?positions.getZ(vertex):offset;
@@ -117,10 +117,10 @@ export function finishTextures(floor        ) {
         const comb=tileNoise(x*24/size+cloud*.32,y*24/size+2.2*stroke,24,297);
         const sand=tileNoise(x*138/size,y*138/size,138,211);
         const pits=T.MathUtils.smoothstep(-sand,.65,.99);
-        const value=249+broad*2.3+cloud*2.7+stroke*2.3+comb*.9+grain*.9-pores*3.6-pits*4;
+        const value=250+broad*1.8+cloud*2.5+stroke*1.7+comb*.8+grain*1.5-pores*6-pits*7;
         colors.set([value,value-.65,value-1.35,255],at);
-        relief.set([143+cloud*9+stroke*19+comb*12+grit*13+sand*11-pores*26-pits*28,
-          236+stroke*9+sand*5,255,255],at);
+        relief.set([145+cloud*3+stroke*9+comb*7+grit*16+sand*20-pores*32-pits*30,
+          209+cloud*13+stroke*12+sand*8,255,255],at);
         continue;
       }
 
@@ -140,14 +140,83 @@ export function finishTextures(floor        ) {
       }
       const fleck=1-T.MathUtils.smoothstep(.62,.98,best);
       const bedding=241+broad*5+cloud*4+grit*2+grain*1.6-pores*3;
-      const mineral=chip<51?162+chip*.68:chip<112?208+(chip-51)*.43:232+(chip-112)*.13;
+      const mineral=chip<51?123+chip*.87:chip<112?189+(chip-51)*.48:229+(chip-112)*.16;
       const warm=chip<51?2:chip<112?7:1;
       const value=T.MathUtils.lerp(bedding,mineral+4*grit,fleck);
       colors.set([value,value-.75-warm*fleck*.45,value-2-warm*fleck,255],at);
-      relief.set([151+cloud*12+grain*7+fleck*12-pores*17,153+cloud*16+grit*8-fleck*25,255,255],at);
+      relief.set([151+cloud*4+grain*6+fleck*8-pores*22,112+cloud*17+grit*13-fleck*32,255,255],at);
     }
   }
   return {color:repeatTexture(colors,size,true),detail:repeatTexture(relief,size,false)};
+}
+
+// This probe supplies soft image-based highlights from the open sky and nearby plaster.
+export function architecturalLightProbe(bearing          ,tint        ,daylight       ) {
+  const width=128,height=64;
+  const pixels=new Uint16Array(width*height*4);
+  const encode=T.DataUtils.toHalfFloat;
+  for (let y=0;y<height;y++) {
+    const elevation=((y+.5)/height-.5)*Math.PI;
+    const up=Math.sin(elevation),horizon=Math.cos(elevation);
+    for (let x=0;x<width;x++) {
+      const angle=((x+.5)/width-.5)*Math.PI*2;
+      const incidence=Math.max(0,horizon*(Math.cos(angle)*bearing.x+Math.sin(angle)*bearing.z)+up*bearing.y);
+      const open=T.MathUtils.smoothstep(up,-.04,.76);
+      const lowBand=Math.exp(-((up-.12)**2)/.061);
+      const sky=.12+daylight*(.25+.68*open+.19*lowBand);
+      const glow=daylight*(.72*incidence**16+.29*incidence**4);
+      const at=(y*width+x)*4;
+      pixels[at]=encode(sky*(1-.32*open)+glow*tint.r);
+      pixels[at+1]=encode(sky*(.93-.10*open)+glow*tint.g);
+      pixels[at+2]=encode(sky*(.84+.28*open)+glow*tint.b);
+      pixels[at+3]=encode(1);
+    }
+  }
+  const texture=new T.DataTexture(pixels,width,height,T.RGBAFormat,T.HalfFloatType);
+  texture.mapping=T.EquirectangularReflectionMapping;
+  texture.magFilter=texture.minFilter=T.LinearFilter;
+  texture.needsUpdate=true;
+  return texture;
+}
+
+export function courtyardWallLighting(material                       ,center      ,ring          ,
+  height       ,bearing          ,daylight       ,tint        ) {
+  const radius=ring.reduce((sum,{a})=>sum+Math.hypot(a.x-center.x,a.z-center.z),0)/ring.length;
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.galleryCourt={value:new T.Vector4(center.x,center.z,radius,height)};
+    shader.uniforms.galleryDaylight={value:daylight};
+    shader.uniforms.gallerySun={value:bearing};
+    shader.uniforms.galleryBounceTint={value:tint};
+    shader.vertexShader='varying vec3 galleryWallPoint; varying vec3 galleryWallNormal;\n'+
+      shader.vertexShader.replace('#include <worldpos_vertex>',`
+        #include <worldpos_vertex>
+        galleryWallPoint=(modelMatrix*vec4(transformed,1.0)).xyz;
+        galleryWallNormal=normalize(mat3(modelMatrix)*objectNormal);
+      `);
+    shader.fragmentShader=`
+      varying vec3 galleryWallPoint;
+      varying vec3 galleryWallNormal;
+      uniform vec4 galleryCourt;
+      uniform float galleryDaylight;
+      uniform vec3 gallerySun;
+      uniform vec3 galleryBounceTint;
+    `+shader.fragmentShader.replace('#include <aomap_fragment>',`
+      #include <aomap_fragment>
+      vec2 outward=galleryWallPoint.xz-galleryCourt.xy;
+      float distanceToCourt=max(length(outward)-galleryCourt.z,0.0);
+      vec2 radial=outward/max(length(outward),.0001);
+      float facing=max(0.0,dot(normalize(galleryWallNormal),vec3(-radial.x,0.0,-radial.y)));
+      float acrossSun=smoothstep(-.55,.70,dot(-radial,normalize(gallerySun.xz+vec2(.0001))));
+      float elevation=clamp(galleryWallPoint.y/galleryCourt.w,0.0,1.0);
+      float falloff=1.0/(1.0+.25*distanceToCourt+.028*distanceToCourt*distanceToCourt);
+      float opening=sin(3.14159*clamp(elevation,.01,.99));
+      vec3 bounce=mix(vec3(.57,.69,.84),vec3(.91,.80,.67)*galleryBounceTint,acrossSun*.74);
+      float bounceWeight=galleryDaylight*facing*falloff*(.21+.49*opening)*(.42+.58*acrossSun);
+      reflectedLight.indirectDiffuse+=diffuseColor.rgb*bounce*bounceWeight;
+      float joins=.14*exp(-elevation*21.0)+.10*exp(-(1.0-elevation)*25.0);
+      reflectedLight.indirectDiffuse*=1.0-joins*facing;
+    `);
+  };
 }
 
 export function ceilingTextures() {
@@ -197,8 +266,10 @@ export function ceilingPaneling(material                       ,center          
         vec2 grooves=1.0-smoothstep(vec2(.002),vec2(.007)+feather,joint);
         vec2 contrast=1.0-smoothstep(vec2(.008),vec2(.09),feather);
         float seam=max(grooves.x*contrast.x,grooves.y*contrast.y);
+        vec2 lip=1.0-smoothstep(vec2(.001),vec2(.005)+feather,abs(fract(grid+.493)-.5));
+        float bevel=max(lip.x*contrast.x,lip.y*contrast.y)*(1.0-seam);
         float edgeLight=inner>.0?(1.0-smoothstep(.0,3.2,abs(r-inner)))*ceilingDetails.z:0.0;
-        outgoingLight=outgoingLight*(1.0-.17*seam)+vec3(.060,.064,.072)*edgeLight*(1.0-.70*seam);
+        outgoingLight=outgoingLight*(1.0-.26*seam+.10*bevel)+vec3(.085,.091,.105)*edgeLight*(1.0-.65*seam);
       }
       #include <opaque_fragment>
     `);
@@ -237,7 +308,7 @@ export function honedStone() {
   return {color:repeatTexture(color,size,true),detail:repeatTexture(detail,size,false)};
 }
 
-export function reflectCourtyardWindows(material                       ,ring          ,center                    ,daylight       ) {
+export function reflectCourtyardWindows(material                       ,ring          ,center                    ,daylight       ,bearing          ,tint        ) {
   const points=ring.map(({a})=>a);
   const radius=points.reduce((sum,p)=>sum+Math.hypot(p.x-center.x,p.z-center.z),0)/points.length;
   const phase=Math.atan2(points[0].z-center.z,points[0].x-center.x);
@@ -245,7 +316,9 @@ export function reflectCourtyardWindows(material                       ,ring    
   material.onBeforeCompile=shader=>{
     shader.uniforms.courtyardCenter={value:new T.Vector2(center.x,center.z)};
     shader.uniforms.courtyardWindow={value:new T.Vector4(radius,phase,ring.length/(2*Math.PI),height)};
-    shader.uniforms.courtyardBrightness={value:.14+.86*daylight};
+    shader.uniforms.courtyardBrightness={value:daylight};
+    shader.uniforms.courtyardBearing={value:new T.Vector2(bearing.x,bearing.z).normalize()};
+    shader.uniforms.courtyardTint={value:tint};
     shader.vertexShader='varying vec3 galleryFloorPoint;\n'+shader.vertexShader.replace('#include <worldpos_vertex>',
       '#include <worldpos_vertex>\n galleryFloorPoint=(modelMatrix*vec4(transformed,1.0)).xyz;');
     shader.fragmentShader=`
@@ -253,6 +326,8 @@ export function reflectCourtyardWindows(material                       ,ring    
       uniform vec2 courtyardCenter;
       uniform vec4 courtyardWindow;
       uniform float courtyardBrightness;
+      uniform vec2 courtyardBearing;
+      uniform vec3 courtyardTint;
     `+shader.fragmentShader.replace('#include <opaque_fragment>',`
       vec3 towardEye=normalize(cameraPosition-galleryFloorPoint);
       vec3 reflectedRay=reflect(-towardEye,vec3(0.0,1.0,0.0));
@@ -271,11 +346,19 @@ export function reflectCourtyardWindows(material                       ,ring    
       float vertical=smoothstep(.02,.25,paneHeight)*
         (1.0-smoothstep(courtyardWindow.w-.38,courtyardWindow.w+.45,paneHeight));
       float visible=step(.00001,disc)*step(.025,travel)*vertical;
-      float fresnel=.035+.33*pow(1.0-clamp(towardEye.y,0.0,1.0),3.4);
-      float roughnessFade=1.0-.79*roughnessFactor;
-      float reflection=visible*mix(.23,1.0,glazing)*fresnel*roughnessFade*exp(-.13*max(0.0,travel));
-      outgoingLight+=reflection*courtyardBrightness*
-        mix(vec3(.58,.67,.78),vec3(.82,.89,.97),clamp(paneHeight/courtyardWindow.w,0.0,1.0));
+      float fresnel=.038+.52*pow(1.0-clamp(towardEye.y,0.0,1.0),4.0);
+      float roughnessFade=1.0-.73*roughnessFactor;
+      float reflection=visible*mix(.22,1.0,glazing)*fresnel*roughnessFade*exp(-.092*max(0.0,travel));
+      float upper=clamp(paneHeight/courtyardWindow.w,0.0,1.0);
+      float warmSide=smoothstep(-.22,.91,dot(horizontal/sqrt(rayScale),courtyardBearing));
+      vec3 paneColor=mix(vec3(.35,.44,.49),vec3(.76,.86,1.0),smoothstep(.12,.83,upper));
+      paneColor=mix(paneColor,vec3(1.0,.89,.75)*courtyardTint,.53*warmSide);
+      outgoingLight+=reflection*courtyardBrightness*paneColor;
+      vec2 grout=abs(fract((galleryFloorPoint.xz-courtyardCenter)/3.2+.5)-.5);
+      vec2 antialias=clamp(fwidth(galleryFloorPoint.xz/3.2),vec2(.0001),vec2(.028));
+      vec2 jointMask=1.0-smoothstep(vec2(.0009),vec2(.0023)+antialias,grout);
+      float groutVisible=1.0-smoothstep(.006,.024,max(antialias.x,antialias.y));
+      outgoingLight*=1.0-.15*max(jointMask.x,jointMask.y)*groutVisible;
       #include <opaque_fragment>
     `);
   };

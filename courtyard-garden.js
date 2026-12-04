@@ -86,20 +86,20 @@ export function courtyardSun(center      ,width       ,depth       ,mapSize     
   return sun;
 }
 
-export function courtyardWindows(ring          ,light                  ) {
+export function courtyardWindows(ring          ,light                  ,envMap           ) {
   const windows=new T.Group();
   const brush=brushedMetal();
-  const frame=new T.MeshStandardMaterial({color:'#5c5d58',metalness:.46,roughness:.79,
-    roughnessMap:brush,bumpMap:brush,bumpScale:.0018});
+  const frame=new T.MeshStandardMaterial({color:'#5c5d58',metalness:.70,roughness:.76,envMap,envMapIntensity:.78,
+    roughnessMap:brush,bumpMap:brush,bumpScale:.0008});
   frame.addEventListener('dispose',()=>brush.dispose());
   const stoneMaps=honedStone();
-  const stone=new T.MeshStandardMaterial({color:'#c6bbab',roughness:1,map:stoneMaps.color,
-    roughnessMap:stoneMaps.detail,bumpMap:stoneMaps.detail,bumpScale:.013});
+  const stone=new T.MeshStandardMaterial({color:'#c6bbab',roughness:.86,map:stoneMaps.color,envMap,envMapIntensity:.22,
+    roughnessMap:stoneMaps.detail,bumpMap:stoneMaps.detail,bumpScale:.005});
   stone.addEventListener('dispose',()=>{stoneMaps.color.dispose();stoneMaps.detail.dispose();});
   const gasket=new T.MeshStandardMaterial({color:'#30312d',roughness:.91});
   const glass=new T.ShaderMaterial({
     side:T.DoubleSide,transparent:true,depthWrite:false,
-    uniforms:{skyBrightness:{value:.24+.76*light.daylight}},
+    uniforms:{skyBrightness:{value:light.daylight},glassSun:{value:light.bearing},glassTint:{value:light.tint}},
     vertexShader:`
       varying vec3 pointOnGlass;
       varying vec3 facing;
@@ -113,16 +113,22 @@ export function courtyardWindows(ring          ,light                  ) {
       varying vec3 pointOnGlass;
       varying vec3 facing;
       uniform float skyBrightness;
+      uniform vec3 glassSun,glassTint;
       void main(){
         vec3 view=normalize(cameraPosition-pointOnGlass);
         vec3 perpendicular=normalize(facing);
-        float grazing=1.0-abs(dot(view,perpendicular));
+        float grazing=1.0-clamp(abs(dot(view,perpendicular)),0.0,1.0);
         vec3 reflected=reflect(-view,perpendicular);
-        float sky=smoothstep(-.12,.65,reflected.y);
-        float horizon=1.0-smoothstep(.0,.36,abs(reflected.y-.12));
-        float fresnel=.041+.24*pow(grazing,4.2);
-        vec3 reflection=mix(vec3(.48,.46,.39),vec3(.61,.76,.86),sky);
-        gl_FragColor=vec4(reflection*skyBrightness,fresnel*(.66+.34*sky)+.032*horizon);
+        float sky=smoothstep(-.08,.72,reflected.y);
+        float horizonDistance=(reflected.y-.10)*6.5;
+        float horizon=exp(-horizonDistance*horizonDistance);
+        float glint=pow(max(0.0,dot(reflected,glassSun)),23.0);
+        float fresnel=.018+.45*pow(grazing,5.0);
+        vec3 exterior=mix(vec3(.27,.33,.34),vec3(.78,.88,1.0),sky);
+        vec3 interior=mix(vec3(.27,.25,.22),vec3(.74,.69,.59),sky);
+        vec3 reflection=mix(interior,exterior,skyBrightness*.83);
+        reflection+=skyBrightness*(vec3(.19,.23,.29)*horizon+.45*glassTint*glint);
+        gl_FragColor=vec4(reflection,fresnel+.018*skyBrightness*horizon);
         #include <colorspace_fragment>
       }`
   });
@@ -148,7 +154,7 @@ export function courtyardWindows(ring          ,light                  ) {
         float edge=smoothstep(0.0,feather,patch.x)*(1.0-smoothstep(1.0-feather,1.0,patch.x));
         float falloff=smoothstep(0.0,.075,patch.y)*pow(1.0-patch.y,1.6);
         vec3 light=mix(vec3(.72,.82,.96),sunTint,sun);
-        gl_FragColor=vec4(light,edge*falloff*mix(.05,.085,sun)*daylightAmount);
+        gl_FragColor=vec4(light,edge*falloff*mix(.026,.060,sun)*daylightAmount);
         #include <colorspace_fragment>
       }`
   });
