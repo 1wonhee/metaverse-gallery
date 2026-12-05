@@ -317,6 +317,9 @@ function lawnGrass(rim            ,center      ,area       ,bareX       ,bareZ  
     blades.push(blade);
   }
   const tuft=mergeGeometries(blades);
+  // Keep the bent outline while reducing vertices processed for distant clumps.
+  for (const blade of blades) blade.setIndex([0,1,4,1,5,4,4,5,6]);
+  const distantTuft=mergeGeometries(blades);
   for (const blade of blades) blade.dispose();
 
   const boundary=new T.Box2().setFromPoints(rim);
@@ -380,10 +383,18 @@ function lawnGrass(rim            ,center      ,area       ,bareX       ,bareZ  
   const group=new T.Group();
   group.name='Courtyard grass';
   const stamp=new T.Object3D();
+  const tilePoint=new T.Vector3();
+  const grassTiles                                                       =[];
   const greens=['#637746','#74824b','#83934e','#526b3b','#7b8350','#839157'].map(v=>new T.Color(v));
   for (const plants of tiles.values()) {
     const mesh=new T.InstancedMesh(tuft,material,plants.length);
-    plants.forEach(({x,z,depth},index)=>{
+    // Draw a shuffled prefix so lowering the instance count thins the whole tile.
+    for (let i=plants.length-1;i>0;i--) {
+      const j=Math.floor(random()*(i+1));
+      [plants[i],plants[j]]=[plants[j],plants[i]];
+    }
+    for (let index=0;index<plants.length;index++) {
+      const {x,z,depth}=plants[index];
       const size=.82+random()*.74;
       stamp.position.set(x,.019,z);
       stamp.scale.set(size,size*(.74+random()*.44)*T.MathUtils.lerp(1.12,.9,T.MathUtils.smoothstep(depth,0,2)),size);
@@ -391,13 +402,29 @@ function lawnGrass(rim            ,center      ,area       ,bareX       ,bareZ  
       stamp.updateMatrix();
       mesh.setMatrixAt(index,stamp.matrix);
       mesh.setColorAt(index,greens[Math.floor(random()*greens.length)]);
-    });
+    }
     mesh.computeBoundingSphere();
-    if (mesh.boundingSphere) mesh.boundingSphere.radius+=.06;
+    const bounds=mesh.boundingSphere ;
+    bounds.radius+=.06;
     mesh.receiveShadow=true;
     group.add(mesh);
+    grassTiles.push({mesh,center:bounds.center.clone(),count:plants.length});
   }
-  return {group,time,seasons};
+  material.addEventListener('dispose',()=>{
+    if (!grassTiles.some(({mesh})=>mesh.geometry===tuft)) tuft.dispose();
+    if (!grassTiles.some(({mesh})=>mesh.geometry===distantTuft)) distantTuft.dispose();
+  });
+  tilePoint.set(Infinity,0,Infinity);
+  return {group,time,seasons,updateDetail(camera          ) {
+    if (Math.hypot(camera.x-tilePoint.x,camera.z-tilePoint.z)<.32) return;
+    tilePoint.copy(camera);
+    for (const {mesh,center,count} of grassTiles) {
+      const distance=Math.hypot(center.x-camera.x,center.z-camera.z);
+      const detailed=distance<(mesh.geometry===tuft ? 9.4 : 8.2);
+      mesh.geometry=detailed ? tuft : distantTuft;
+      mesh.count=detailed ? count : Math.ceil(count*.68);
+    }
+  }};
 }
 
 function taperedWood(path                   ,thickness       ,segments       ,sides       ,root=false) {
@@ -634,8 +661,9 @@ export function courtyardGarden(ring          ,signal            ,onTreeReady   
     if (!signal.aborted) console.warn('Courtyard oak could not be loaded',error);
   });
   gravel.material.addEventListener('dispose',()=>grain.dispose());
-  return {group,updateSeason(position      ,now       ) {
+  return {group,updateSeason(position      ,now       ,camera          ) {
     grass.time.value=now/1000%6283.185;
+    grass.updateDetail(camera);
     seasons?.update(position,now);
   }};
 }

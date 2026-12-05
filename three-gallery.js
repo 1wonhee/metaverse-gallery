@@ -303,7 +303,7 @@ export function mountGallery(canvas                   , data      , options     
   top.rotation.x = Math.PI/2;
   world.add(top);
   const courtyardAssets=new AbortController();
-  let updateSeason                                           ;
+  let updateSeason                                                            ;
   if (courtyard && sunlight) {
     const garden=courtyardGarden(courtyard,courtyardAssets.signal,()=>{
       if (sunlight.castShadow) renderer.shadowMap.needsUpdate=true;
@@ -312,7 +312,7 @@ export function mountGallery(canvas                   , data      , options     
     world.add(garden.group,courtyardWindows(courtyard,daylight,probe),sunlight,sunlight.target);
   }
   const renderGallery=(now=performance.now())=>{
-    updateSeason?.(position,now);
+    updateSeason?.(position,now,camera.position);
     renderer.render(world,camera);
   };
 
@@ -881,6 +881,28 @@ export function mountGallery(canvas                   , data      , options     
     openingPlacement=undefined;
     if (first && jumpToArtwork(first.artId,first.id)) openingPose={position,yaw,pitch,target:arrivalFocus};
   }
+  let renderScale=1;
+  let nativeRatio=1;
+  let qualityWindow=0,qualityFrames=0,qualityElapsed=0,lastQualityChange=-Infinity;
+  function updateRenderQuality(now       ,frameMs       ) {
+    if (options.editor || frameMs<=0 || frameMs>150) return;
+    qualityWindow ||= now;
+    qualityFrames++;
+    qualityElapsed+=frameMs;
+    if (now-qualityWindow<1200) return;
+    const average=qualityElapsed/qualityFrames;
+    qualityWindow=now;
+    qualityElapsed=qualityFrames=0;
+    const sinceChange=now-lastQualityChange;
+    const minimum=Math.min(1,Math.max(touch.matches?.60:.67,.85/nativeRatio));
+    const next=average>22 && sinceChange>=2600 ? Math.max(minimum,renderScale-.13) :
+      average<17.4 && sinceChange>=6500 ? Math.min(1,renderScale+.09) : renderScale;
+    if (next!==renderScale) {
+      renderScale=next;
+      lastQualityChange=now;
+      renderer.setPixelRatio(nativeRatio*renderScale);
+    }
+  }
   const resize = () => {
     const {clientWidth:w,clientHeight:h} = canvas;
     if (!w || !h) return;
@@ -888,7 +910,8 @@ export function mountGallery(canvas                   , data      , options     
     if (!options.editor && portrait!==undefined && portrait!==nextPortrait) resetInput();
     portrait=nextPortrait;
     const pixelBudget=touch.matches?1_700_000:3_000_000;
-    renderer.setPixelRatio(Math.min(devicePixelRatio,touch.matches?2.25:2,Math.sqrt(pixelBudget/(w*h))));
+    nativeRatio=Math.min(devicePixelRatio,touch.matches?2.25:2,Math.sqrt(pixelBudget/(w*h)));
+    renderer.setPixelRatio(nativeRatio*renderScale);
     renderer.setSize(w,h,false);
     camera.aspect = w/h;
     updateProjection();
@@ -914,9 +937,11 @@ export function mountGallery(canvas                   , data      , options     
   let fpsStamp=0;
   let nearTourEnd=false;
   function renderFrame(now       ) {
-    const dt=Math.min((now-(previous??now))/1000,0.045);
+    const frameMs=now-(previous??now);
+    const dt=Math.min(frameMs/1000,0.045);
     previous=now;
     if (active && !modal) {
+      updateRenderQuality(now,frameMs);
       const previousPosition=position;
       const lateral = Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+joystick.x;
       const forward = Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'))-joystick.y;
@@ -955,6 +980,7 @@ export function mountGallery(canvas                   , data      , options     
   }
   function syncAnimation() {
     previous=undefined;
+    qualityWindow=qualityFrames=qualityElapsed=0;
     renderer.setAnimationLoop(background || contextLost || (modal && !options.editor)?null:renderFrame);
   }
   function visibility(event      ) {

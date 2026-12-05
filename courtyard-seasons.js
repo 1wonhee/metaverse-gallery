@@ -144,7 +144,11 @@ function canopyPoints(canopy       ,group        ) {
 
 function blossomClusters(anchors            ,capacity       ) {
   const petals                   =[];
-  for (let i=0;i<5;i++) petals.push(petalShape().rotateZ(i*turn/5));
+  for (let i=0;i<5;i++) {
+    const petal=petalShape().rotateZ(i*turn/5);
+    petal.setIndex([0,8,1,1,8,3,3,8,5,5,8,7,7,8,0]);
+    petals.push(petal);
+  }
   const flower=mergeGeometries(petals);
   for (const petal of petals) petal.dispose();
   const flowers=seasonInstances(flower,springColors,capacity);
@@ -225,7 +229,7 @@ export function makeCourtyardSeasons(group        ,center      ,radius       ,st
   let springFall                                      ;
   let autumnFall                                      ;
   let previousTime                 ;
-  let lastX=Infinity,lastZ=Infinity,lastShadow=-1;
+  let lastX=Infinity,lastZ=Infinity,lastShadow=-1,lastShadowUpdate=-Infinity;
   group.add(fallen);
   snowySurface(lawn,snow,1);
   snowySurface(gravel,snow,.96);
@@ -243,8 +247,8 @@ export function makeCourtyardSeasons(group        ,center      ,radius       ,st
     grassSeasons.value.copy(state.value);
     fallen.count=Math.round(groundCapacity*autumn);
     if (flowers) flowers.count=Math.round(flowerCapacity*spring);
-    const shadow=Math.round(cover.value*7);
-    if (shadow!==lastShadow) {lastShadow=shadow;onShadowChange();}
+    fallen.visible=fallen.count>0;
+    if (flowers) flowers.visible=flowers.count>0;
   }
 
   function addTree(tree        ,details         ) {
@@ -290,6 +294,12 @@ export function makeCourtyardSeasons(group        ,center      ,radius       ,st
         lastX=position.x;lastZ=position.z;
         state.value.copy(seasonsAt(position,center,start));
         apply();
+      }
+      const shadow=Math.round(cover.value*7);
+      if (shadow!==lastShadow && now-lastShadowUpdate>=200) {
+        lastShadow=shadow;
+        lastShadowUpdate=now;
+        onShadowChange();
       }
       const dt=T.MathUtils.clamp((now-(previousTime??now))/1000,0,.05);
       previousTime=now;
