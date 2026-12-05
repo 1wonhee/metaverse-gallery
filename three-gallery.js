@@ -472,19 +472,19 @@ export function mountGallery(canvas                   , data      , options     
       sheet.width = 1024;
       sheet.height = art.description?340: art.artist?265:190;
       const paint = sheet.getContext('2d') ;
-      paint.fillStyle = options.editor?'#faf9f5':'#eeede7';
+      paint.fillStyle = options.editor?'#faf9f5':'#f3f2eb';
       paint.fillRect(0,0,sheet.width,sheet.height);
       paint.fillStyle = '#20211c';
-      paint.font = '650 88px '+captionFont;
+      paint.font = (options.editor?'650 88px ':'720 92px ')+captionFont;
       paintLine(paint,art.title,117,948);
       if (art.artist) {
-        paint.fillStyle = '#44453d';
-        paint.font = '550 74px '+captionFont;
+        paint.fillStyle = options.editor?'#44453d':'#30312a';
+        paint.font = (options.editor?'550 74px ':'650 74px ')+captionFont;
         paintLine(paint,art.artist,214,948);
       }
       if (art.description) {
-        paint.fillStyle = '#4a4b43';
-        paint.font = '500 66px '+captionFont;
+        paint.fillStyle = options.editor?'#4a4b43':'#383932';
+        paint.font = (options.editor?'500 66px ':'600 66px ')+captionFont;
         paintLine(paint,art.description,art.artist?297:215,948);
       }
       const texture = new T.CanvasTexture(sheet);
@@ -778,12 +778,26 @@ export function mountGallery(canvas                   , data      , options     
   function updateCaptionHints(now       ) {
     if (options.editor || now-lastHoverCheck<90) return;
     lastHoverCheck=now;
+    camera.updateMatrixWorld();
     const hit=hoverPoint && cast(hoverPoint.x,hoverPoint.y);
     const hovered=hit && hit.object.userData.caption && hit.distance<=12 ? hit.object : null;
     canvas.classList.toggle('over-artwork',!!hovered);
+    let reading=false;
+    let nearest=2.35**2;
+    let target                 ;
+    const aim=new T.Vector2();
     for (const {tag,outline} of captionHints) {
-      outline.visible=tag===hovered || eye.distanceToSquared(tag.position)<1.75**2;
+      const distance=eye.distanceToSquared(tag.position);
+      outline.visible=tag===hovered || distance<1.75**2;
+      if (distance>=nearest) continue;
+      projection.copy(tag.position).project(camera);
+      if (Math.abs(projection.x)>.80 || Math.abs(projection.y)>.90 || Math.abs(projection.z)>=1) continue;
+      nearest=distance;
+      target=tag;
+      aim.set(projection.x,projection.y);
     }
+    if (target) reading=cast(aim.x,aim.y)?.object===target;
+    updateCaptionQuality(now,reading);
   }
   const look = (dx       ,dy       ) => {
     if (dx || (options.editor && dy)) leaveArrival();
@@ -883,9 +897,20 @@ export function mountGallery(canvas                   , data      , options     
   }
   let renderScale=1;
   let nativeRatio=1;
+  let captionQuality=false,lastReadableCaption=-Infinity;
+  const captionHold=320;
+  const applyRenderRatio=()=>renderer.setPixelRatio(nativeRatio*(captionQuality ? 1 : renderScale));
   let qualityWindow=0,qualityFrames=0,qualityElapsed=0,lastQualityChange=-Infinity;
+  function updateCaptionQuality(now       ,reading        ) {
+    if (reading) lastReadableCaption=now;
+    const sharp=now-lastReadableCaption<captionHold;
+    if (sharp===captionQuality) return;
+    captionQuality=sharp;
+    qualityWindow=qualityFrames=qualityElapsed=0;
+    if (renderScale<1) applyRenderRatio();
+  }
   function updateRenderQuality(now       ,frameMs       ) {
-    if (options.editor || frameMs<=0 || frameMs>150) return;
+    if (options.editor || captionQuality || frameMs<=0 || frameMs>150) return;
     qualityWindow ||= now;
     qualityFrames++;
     qualityElapsed+=frameMs;
@@ -900,7 +925,7 @@ export function mountGallery(canvas                   , data      , options     
     if (next!==renderScale) {
       renderScale=next;
       lastQualityChange=now;
-      renderer.setPixelRatio(nativeRatio*renderScale);
+      applyRenderRatio();
     }
   }
   const resize = () => {
@@ -911,7 +936,7 @@ export function mountGallery(canvas                   , data      , options     
     portrait=nextPortrait;
     const pixelBudget=touch.matches?1_700_000:3_000_000;
     nativeRatio=Math.min(devicePixelRatio,touch.matches?2.25:2,Math.sqrt(pixelBudget/(w*h)));
-    renderer.setPixelRatio(nativeRatio*renderScale);
+    applyRenderRatio();
     renderer.setSize(w,h,false);
     camera.aspect = w/h;
     updateProjection();
@@ -974,9 +999,9 @@ export function mountGallery(canvas                   , data      , options     
     if (!active && now-fpsStamp < 110) return;
     fpsStamp=now;
     updateResources(now);
+    if (active && !modal) updateCaptionHints(now);
     renderGallery(now);
     updateNearby(now);
-    if (active && !modal) updateCaptionHints(now);
   }
   function syncAnimation() {
     previous=undefined;
