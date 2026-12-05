@@ -58,9 +58,14 @@ function artistIntroTexture(intro                                               
   const textFont='400 '+bodySize+'px '+font;
   ctx.font=textFont;
   const lines                             =[];
-  for (const paragraph of body.split(/\n+/).filter(Boolean)) {
+  for (const paragraph of body.split(/\r\n?|\n/)) {
+    const text=paragraph.trim();
+    if (!text) {
+      if (body) lines.push({text:'',last:true});
+      continue;
+    }
     let line='';
-    for (const word of paragraph.trim().split(/\s+/)) {
+    for (const word of text.split(/\s+/)) {
       const joined=line?line+' '+word:word;
       if (ctx.measureText(joined).width<=textWidth) {line=joined;continue;}
       if (line) lines.push({text:line,last:false});
@@ -87,6 +92,7 @@ function artistIntroTexture(intro                                               
   if (title) ctx.fillText(title,x,titleBaseline,textWidth);
   ctx.font=textFont;
   lines.forEach(({text,last},index)=>{
+    if (!text) return;
     const y=bodyBaseline+index*lineHeight;
     const words=text.split(' ');
     if (style.align!=='justify'||last||words.length<2) {
