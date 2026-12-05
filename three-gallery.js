@@ -1,6 +1,6 @@
 import * as T from 'three';
-import { EYE_HEIGHT, exhibitionIntroduction, artworkFrameMargin, collides, courtyardGlazing, length, onSurface, roundGalleryBoundary, sceneBounds, surfaceAxes, walk, wallParts, wallTextDefaults } from './scene.js';
-                                                                  
+import { EYE_HEIGHT, exhibitionIntroduction, exhibitionVestibule, artworkFrameMargin, collides, courtyardGlazing, length, onSurface, roundGalleryBoundary, sceneBounds, surfaceAxes, walk, wallParts, wallTextDefaults } from './scene.js';
+                                             
 import {architecturalLightProbe, courtyardWallLighting, ceilingPaneling, ceilingTextures, downlights, finishCeilingGeometry, finishTextures, finishedWall, printShadowTexture, reflectCourtyardWindows, slimFrame, visitorShadowTexture, wallContactStrip, wallContactTexture} from './gallery-finish.js';
 import {cameraObstacle, cameraSweep, makeVisitorAvatar} from './visitor-avatar.js';
 import {loadVisitorModel} from './visitor-model.js';
@@ -176,15 +176,12 @@ export function mountGallery(canvas                   , data      , options     
   const world = new T.Scene();
   world.background = new T.Color(data.appearance.ceiling);
   const camera = new T.PerspectiveCamera(60, 1, 0.045, 175);
-  const galleryBounds=sceneBounds(data);
-  const seasonStart=data.spawn;
-  const vestibule=options.vestibule;
-  if (vestibule) {
-    data={...data,spawn:vestibule.spawn,surfaces:[
-      ...data.surfaces.map(wall=>wall.id===vestibule.portal.id?vestibule.portal:wall),...vestibule.walls
-    ]};
-  }
-  const bounds = vestibule?sceneBounds(data):galleryBounds;
+  const vestibule=options.vestibule??(options.editor && data.exhibitionEntry ? exhibitionVestibule(data) : null);
+  const seasonStart=vestibule?.seasonStart??data.spawn;
+  if (vestibule) data=vestibule.layout;
+  const bounds=sceneBounds(data);
+  const galleryBounds=vestibule?sceneBounds({...data,spawn:{...seasonStart,yaw:0},
+    surfaces:roundGalleryBoundary(data)??data.surfaces}):bounds;
   const sceneHeight = Math.max(2.7,...data.surfaces.filter(s => s.kind === 'wall').map(s => s.height));
   const textures = new Map                     ();
   const ownedTextures = new Set();
@@ -361,22 +358,26 @@ export function mountGallery(canvas                   , data      , options     
   top.rotation.x = Math.PI/2;
   world.add(top);
   if (vestibule) {
-    const {portal,door,depth,tangent}=vestibule;
-    const width=length(portal);
+    const {portal,door,outline}=vestibule;
+    const {tangent}=surfaceAxes(portal);
     const angle=-Math.atan2(tangent.z,tangent.x);
-    const midpoint=onSurface(portal,width/2,-depth/2);
-    const floorExtension=new T.Mesh(new T.PlaneGeometry(width,depth),floor);
-    floorExtension.position.set(midpoint.x,0,midpoint.z);
-    floorExtension.rotation.set(-Math.PI/2,angle,0,'YXZ');
+    const floorShape=new T.Shape(outline.map(point=>new T.Vector2(point.x,-point.z)));
+    const floorExtension=new T.Mesh(new T.ShapeGeometry(floorShape),floor);
+    const floorUV=floorExtension.geometry.getAttribute('uv');
+    for (let i=0;i<floorUV.count;i++) {
+      floorUV.setXY(i,.5+(floorUV.getX(i)-center.x)/roomWidth,.5+(floorUV.getY(i)+center.z)/roomDepth);
+    }
+    floorExtension.rotation.x=-Math.PI/2;
     floorExtension.receiveShadow=!!sunlight?.castShadow;
-    const roofExtension=new T.Mesh(new T.PlaneGeometry(width,depth),ceiling);
+    const roofShape=new T.Shape(outline.map(point=>new T.Vector2(point.x,point.z)));
+    const roofExtension=new T.Mesh(new T.ShapeGeometry(roofShape),ceiling);
     finishCeilingGeometry(roofExtension.geometry);
-    roofExtension.position.set(midpoint.x,portal.height,midpoint.z);
-    roofExtension.rotation.set(Math.PI/2,angle,0,'YXZ');
+    roofExtension.position.y=portal.height;
+    roofExtension.rotation.x=Math.PI/2;
     roofExtension.castShadow=!!sunlight?.castShadow;
     world.add(floorExtension,roofExtension);
 
-    const casing=new T.MeshStandardMaterial({color:'#41413b',roughness:.47,metalness:.38,envMap:probe});
+    const casing=new T.MeshStandardMaterial({color:'#41413b',roughness:.47,metalness:.38,envMap:probe??null});
     const trim=(offset       ,y       ,w       ,h       )=>{
       const at=onSurface(portal,offset);
       const mesh=new T.Mesh(new T.BoxGeometry(w,h,portal.thickness+.045),casing);
@@ -387,16 +388,22 @@ export function mountGallery(canvas                   , data      , options     
     trim(door.offset-door.width/2,door.height/2,.045,door.height);
     trim(door.offset+door.width/2,door.height/2,.045,door.height);
     trim(door.offset,door.height,door.width+.045,.045);
-    const map=exhibitionSign(captionFont);
-    map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
-    ownedTextures.add(map);
-    const sign=new T.Mesh(new T.PlaneGeometry(1.84,1.84*map.image.height/map.image.width),
-      new T.MeshBasicMaterial({map,toneMapped:false}));
-    const signAt=onSurface(portal,width-.19-1.84/2,-portal.thickness/2-.013);
-    sign.position.set(signAt.x,1.62,signAt.z);
-    sign.rotation.y=angle+Math.PI;
-    sign.userData.exhibitionIntroduction=true;
-    world.add(sign);
+    const solid=wallParts(portal).filter(part=>part.bottom===0)
+      .sort((a,b)=>(b.to-b.from)-(a.to-a.from))[0];
+    if (solid && solid.to-solid.from>.36) {
+      const map=exhibitionSign(captionFont);
+      map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+      ownedTextures.add(map);
+      const aspect=map.image.height/map.image.width;
+      const signWidth=Math.min(1.84,solid.to-solid.from-.28,(portal.height-.35)/aspect);
+      const sign=new T.Mesh(new T.PlaneGeometry(signWidth,signWidth*aspect),
+        new T.MeshBasicMaterial({map,toneMapped:false}));
+      const signAt=onSurface(portal,(solid.from+solid.to)/2,-portal.thickness/2-.013);
+      sign.position.set(signAt.x,portal.height/2,signAt.z);
+      sign.rotation.y=angle+Math.PI;
+      sign.userData.exhibitionIntroduction=true;
+      world.add(sign);
+    }
   }
   const courtyardAssets=new AbortController();
   let updateSeason                                                            ;

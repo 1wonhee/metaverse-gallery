@@ -47,6 +47,7 @@ export const MAX_SOUNDTRACK_BYTES = 20_000_000;
                   
                           
                                  
+                                        
                
                  
                   
@@ -102,26 +103,47 @@ export const exhibitionIntroduction={
   coda:'Everything eventually fades—seasons, objects, places, and the days we once took for granted. Yet here, inside this virtual gallery, fifty-six fleeting moments remain.'
 };
 
-export function exhibitionVestibule(scene      ) {
-  if (!['사라지는 것들','《사라지는 것들》'].includes(scene.title.trim())) return null;
+const vestibuleWalls=['exhibition-vestibule-1','exhibition-vestibule-2','exhibition-vestibule-3'];
+const vestibuleDoor='exhibition-vestibule-door';
+const entranceWall='intro-court-west';
+
+export function addExhibitionVestibule(scene      )       {
+  if (scene.exhibitionEntry || !['사라지는 것들','《사라지는 것들》'].includes(scene.title.trim())) return scene;
   const boundary=roundGalleryBoundary(scene);
-  const wall=boundary?.find(surface=>surface.id==='intro-court-west');
+  const wall=boundary?.find(surface=>surface.id===entranceWall);
   if (!wall || wall.openings.length || length(wall)<3.7 ||
-    scene.placements.some(placement=>placement.surfaceId===wall.id)) return null;
-  const {tangent,distance}=surfaceAxes(wall);
+    scene.surfaces.some(surface=>vestibuleWalls.includes(surface.id)) ||
+    scene.placements.some(placement=>placement.surfaceId===wall.id)) return scene;
+  const distance=length(wall);
   const across=onSurface(wall,0,-4.2);
   const back=onSurface(wall,distance,-4.2);
-  const door={id:'exhibition-vestibule-door',offset:1.04,width:1.54,height:2.42};
+  const door={id:vestibuleDoor,offset:1.04,width:1.54,height:Math.min(wall.height,2.42)};
+  if (door.height<CLEARANCE) return scene;
   const portal        ={...wall,openings:[door],...(wall.intro?{
     intro:{...wall.intro,style:{...wallTextDefaults,...wall.intro.style,x:93}}
   }:{})};
   const walls=[{a:wall.a,b:across},{a:across,b:back},{a:back,b:wall.b}].map((side,index)        =>({
-    ...side,id:'exhibition-vestibule-'+(index+1),kind:'wall',height:wall.height,thickness:wall.thickness,openings:[]
+    ...side,id:vestibuleWalls[index],kind:'wall',height:wall.height,thickness:wall.thickness,openings:[]
   }));
   const entry=onSurface(wall,1.73,-2.65);
   const threshold=onSurface(wall,door.offset+.24);
   const spawn={...entry,yaw:Math.atan2(threshold.x-entry.x,entry.z-threshold.z)*180/Math.PI};
-  return {portal,door,walls,spawn,tangent,depth:4.2};
+  const surfaces=[...scene.surfaces.map(surface=>surface.id===wall.id ? portal : surface),...walls];
+  if (collides(spawn,surfaces) || surfaces.length>180) return scene;
+  return {...scene,exhibitionEntry:{seasonStart:{x:scene.spawn.x,z:scene.spawn.z}},spawn,surfaces};
+}
+
+export function exhibitionVestibule(scene      ) {
+  const layout=addExhibitionVestibule(scene);
+  if (!layout.exhibitionEntry) return null;
+  const portal=layout.surfaces.find(wall=>wall.id===entranceWall);
+  const door=portal?.openings.find(opening=>opening.id===vestibuleDoor);
+  const walls=vestibuleWalls.map(id=>layout.surfaces.find(wall=>wall.id===id));
+  if (!portal || !door || walls.some(wall=>!wall)) return null;
+  const [left,rear]=walls             ;
+  const outline=[portal.a,left.b,rear.b,portal.b];
+  const seasonStart=layout.exhibitionEntry.seasonStart;
+  return {portal,door,outline,layout,seasonStart};
 }
 
 export const BODY_RADIUS = 0.23;
@@ -241,6 +263,7 @@ export function validate(value         , forPublish = false)                {
       tracks.some(track=>!track||!validId(track.id)||!str(track.title,160)||!track.title.trim())||!unique(tracks))) {
       return 'BGM 목록을 확인하세요.';
     }
+    if (scene.exhibitionEntry!==undefined && !validPoint(scene.exhibitionEntry?.seasonStart)) return '입장 전실 설정을 확인하세요.';
     if (!validPoint(scene.spawn) || !finite(scene.spawn.yaw, -360, 360)) return '입장 위치를 확인하세요.';
     const { wall, floor, ceiling, ambient, spot, spotAngle } = scene.appearance;
     if (![wall, floor, ceiling].every(color) || !finite(ambient, 0.1, 3) ||
