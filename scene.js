@@ -90,6 +90,40 @@ export function courtyardGlazing(scene      ) {
 export function roundGalleryBoundary(scene      ) {
   return closedWallRing(scene,roundGalleryWalls);
 }
+export const exhibitionIntroduction={
+  title:'《사라지는 것들》',
+  subtitle:'Things That Disappear',
+  artists:'참여 작가 · 박유리 · 이원희 · 김효은 · 장원준',
+  paragraphs:[
+    '우리는 매일 무언가를 떠나보내며 살아갑니다. 계절의 끝자락에서 지는 잎사귀, 쓰임이 다해 골목 한쪽에 버려진 사물, 졸업과 이사 앞에서 서서히 멀어지는 일상의 풍경, 그리고 찰나를 남기고 흩어지는 시간과 관계까지. ‘사라짐’은 거창한 사건이 아니라, 우리가 미처 붙잡지 못한 평범한 오늘의 얼굴을 하고 있습니다.',
+    '이번 사진전 《사라지는 것들》은 네 명의 작가가 각자의 시선으로 마주한 소멸의 순간들을 한자리에 모은 기록입니다. 어떤 시선은 저무는 계절과 빛바랜 아날로그 골목을, 어떤 시선은 도시의 틈새에서 침묵하는 사물들을, 또 어떤 시선은 사랑하는 이들의 뒷모습과 떠나감의 궤적 끝에 남는 온기를 비춥니다.',
+    '현실에서는 언젠가 흐려지고 사라질 장면들이지만, 시간과 공간의 제약이 없는 이곳 메타버스 갤러리에서만큼은 오래도록 멈춰 서서 바라볼 수 있기를 바랍니다. 네 개의 방을 천천히 걸으며, 당신의 기억 속에서 조용히 사라져 가던 무언가와 다시 마주하는 시간이 되길 기대합니다.'
+  ],
+  coda:'Everything eventually fades—seasons, objects, places, and the days we once took for granted. Yet here, inside this virtual gallery, fifty-six fleeting moments remain.'
+};
+
+export function exhibitionVestibule(scene      ) {
+  if (!['사라지는 것들','《사라지는 것들》'].includes(scene.title.trim())) return null;
+  const boundary=roundGalleryBoundary(scene);
+  const wall=boundary?.find(surface=>surface.id==='intro-court-west');
+  if (!wall || wall.openings.length || length(wall)<3.7 ||
+    scene.placements.some(placement=>placement.surfaceId===wall.id)) return null;
+  const {tangent,distance}=surfaceAxes(wall);
+  const across=onSurface(wall,0,-4.2);
+  const back=onSurface(wall,distance,-4.2);
+  const door={id:'exhibition-vestibule-door',offset:1.04,width:1.54,height:2.42};
+  const portal        ={...wall,openings:[door],...(wall.intro?{
+    intro:{...wall.intro,style:{...wallTextDefaults,...wall.intro.style,x:93}}
+  }:{})};
+  const walls=[{a:wall.a,b:across},{a:across,b:back},{a:back,b:wall.b}].map((side,index)        =>({
+    ...side,id:'exhibition-vestibule-'+(index+1),kind:'wall',height:wall.height,thickness:wall.thickness,openings:[]
+  }));
+  const entry=onSurface(wall,1.73,-2.65);
+  const threshold=onSurface(wall,door.offset+.24);
+  const spawn={...entry,yaw:Math.atan2(threshold.x-entry.x,entry.z-threshold.z)*180/Math.PI};
+  return {portal,door,walls,spawn,tangent,depth:4.2};
+}
+
 export const BODY_RADIUS = 0.23;
 export const length = (surface         ) =>
   Math.hypot(surface.b.x - surface.a.x, surface.b.z - surface.a.z);

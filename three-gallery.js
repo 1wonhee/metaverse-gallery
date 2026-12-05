@@ -1,6 +1,6 @@
 import * as T from 'three';
-import { EYE_HEIGHT, artworkFrameMargin, collides, courtyardGlazing, length, onSurface, roundGalleryBoundary, sceneBounds, surfaceAxes, walk, wallParts, wallTextDefaults } from './scene.js';
-                                             
+import { EYE_HEIGHT, exhibitionIntroduction, artworkFrameMargin, collides, courtyardGlazing, length, onSurface, roundGalleryBoundary, sceneBounds, surfaceAxes, walk, wallParts, wallTextDefaults } from './scene.js';
+                                                                  
 import {architecturalLightProbe, courtyardWallLighting, ceilingPaneling, ceilingTextures, downlights, finishCeilingGeometry, finishTextures, finishedWall, printShadowTexture, reflectCourtyardWindows, slimFrame, visitorShadowTexture, wallContactStrip, wallContactTexture} from './gallery-finish.js';
 import {cameraObstacle, cameraSweep, makeVisitorAvatar} from './visitor-avatar.js';
 import {loadVisitorModel} from './visitor-model.js';
@@ -27,6 +27,8 @@ export function photoUrl(assetId        , variant = 'display') {
 
                 
                    
+                           
+                                                    
                            
                                                         
                                             
@@ -119,6 +121,54 @@ function paintLine(paint                         ,text       ,y       ,width    
   paint.fillText(characters.join('').trimEnd()+'…',42,y);
 }
 
+function exhibitionSign(font       ) {
+  const sheet=document.createElement('canvas');
+  sheet.width=1024;
+  sheet.height=1400;
+  const paint=sheet.getContext('2d') ;
+  const intro=exhibitionIntroduction;
+  const width=880;
+  const x=952;
+  paint.fillStyle='#f5f3eb';
+  paint.fillRect(0,0,sheet.width,sheet.height);
+  paint.textAlign='right';
+  paint.fillStyle='#232621';
+  paint.font='650 65px '+font;
+  paint.fillText(intro.title,x,125,width);
+  paint.font='430 36px '+font;
+  paint.fillText(intro.subtitle,x,184,width);
+  paint.font='600 30px '+font;
+  paint.fillText(intro.artists,x,249,width);
+  paint.fillStyle='#b3b1a6';
+  paint.fillRect(72,286,width,2);
+  paint.fillStyle='#30322d';
+  let y=349;
+  const wrap=(text       ,step       )=>{
+    let line='';
+    for (const word of text.split(/\s+/)) {
+      const next=line ? line+' '+word : word;
+      if (line && paint.measureText(next).width>width) {
+        paint.fillText(line,x,y,width);
+        y+=step;
+        line=word;
+      } else line=next;
+    }
+    if (line) paint.fillText(line,x,y,width);
+    y+=step+26;
+  };
+  paint.font='450 31px '+font;
+  for (const text of intro.paragraphs) wrap(text,45);
+  paint.fillStyle='#595d54';
+  paint.font='italic 27px '+font;
+  wrap(intro.coda,38);
+  paint.font='650 27px '+font;
+  paint.fillText('눌러서 서문 읽기',x,1335,width);
+  const texture=new T.CanvasTexture(sheet);
+  texture.colorSpace=T.SRGBColorSpace;
+  texture.needsUpdate=true;
+  return texture;
+}
+
 export function mountGallery(canvas                   , data      , options        ) {
   const renderer = new T.WebGLRenderer({canvas, antialias:true, alpha:false, powerPreference:'high-performance'});
   renderer.outputColorSpace = T.SRGBColorSpace;
@@ -126,7 +176,15 @@ export function mountGallery(canvas                   , data      , options     
   const world = new T.Scene();
   world.background = new T.Color(data.appearance.ceiling);
   const camera = new T.PerspectiveCamera(60, 1, 0.045, 175);
-  const bounds = sceneBounds(data);
+  const galleryBounds=sceneBounds(data);
+  const seasonStart=data.spawn;
+  const vestibule=options.vestibule;
+  if (vestibule) {
+    data={...data,spawn:vestibule.spawn,surfaces:[
+      ...data.surfaces.map(wall=>wall.id===vestibule.portal.id?vestibule.portal:wall),...vestibule.walls
+    ]};
+  }
+  const bounds = vestibule?sceneBounds(data):galleryBounds;
   const sceneHeight = Math.max(2.7,...data.surfaces.filter(s => s.kind === 'wall').map(s => s.height));
   const textures = new Map                     ();
   const ownedTextures = new Set();
@@ -238,9 +296,9 @@ export function mountGallery(canvas                   , data      , options     
   const frame = new T.MeshStandardMaterial({color:options.editor?0x242623:0x383733,roughness:options.editor?.77:.49,metalness:options.editor?0:.31});
   const frameEdge = .013;
 
-  const roomWidth = bounds.maxX-bounds.minX;
-  const roomDepth = bounds.maxZ-bounds.minZ;
-  const center = {x:(bounds.maxX+bounds.minX)/2,z:(bounds.maxZ+bounds.minZ)/2};
+  const roomWidth = galleryBounds.maxX-galleryBounds.minX;
+  const roomDepth = galleryBounds.maxZ-galleryBounds.minZ;
+  const center = {x:(galleryBounds.maxX+galleryBounds.minX)/2,z:(galleryBounds.maxZ+galleryBounds.minZ)/2};
   const courtyard=data.appearance.openCourtyard?courtyardGlazing(data):null;
   const round=roundGalleryBoundary(data);
   const daylight=courtyardLighting(data.appearance.courtyardTime);
@@ -302,12 +360,50 @@ export function mountGallery(canvas                   , data      , options     
   top.position.set(center.x,sceneHeight,center.z);
   top.rotation.x = Math.PI/2;
   world.add(top);
+  if (vestibule) {
+    const {portal,door,depth,tangent}=vestibule;
+    const width=length(portal);
+    const angle=-Math.atan2(tangent.z,tangent.x);
+    const midpoint=onSurface(portal,width/2,-depth/2);
+    const floorExtension=new T.Mesh(new T.PlaneGeometry(width,depth),floor);
+    floorExtension.position.set(midpoint.x,0,midpoint.z);
+    floorExtension.rotation.set(-Math.PI/2,angle,0,'YXZ');
+    floorExtension.receiveShadow=!!sunlight?.castShadow;
+    const roofExtension=new T.Mesh(new T.PlaneGeometry(width,depth),ceiling);
+    finishCeilingGeometry(roofExtension.geometry);
+    roofExtension.position.set(midpoint.x,portal.height,midpoint.z);
+    roofExtension.rotation.set(Math.PI/2,angle,0,'YXZ');
+    roofExtension.castShadow=!!sunlight?.castShadow;
+    world.add(floorExtension,roofExtension);
+
+    const casing=new T.MeshStandardMaterial({color:'#41413b',roughness:.47,metalness:.38,envMap:probe});
+    const trim=(offset       ,y       ,w       ,h       )=>{
+      const at=onSurface(portal,offset);
+      const mesh=new T.Mesh(new T.BoxGeometry(w,h,portal.thickness+.045),casing);
+      mesh.position.set(at.x,y,at.z);
+      mesh.rotation.y=angle;
+      world.add(mesh);
+    };
+    trim(door.offset-door.width/2,door.height/2,.045,door.height);
+    trim(door.offset+door.width/2,door.height/2,.045,door.height);
+    trim(door.offset,door.height,door.width+.045,.045);
+    const map=exhibitionSign(captionFont);
+    map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+    ownedTextures.add(map);
+    const sign=new T.Mesh(new T.PlaneGeometry(1.84,1.84*map.image.height/map.image.width),
+      new T.MeshBasicMaterial({map,toneMapped:false}));
+    const signAt=onSurface(portal,width-.19-1.84/2,-portal.thickness/2-.013);
+    sign.position.set(signAt.x,1.62,signAt.z);
+    sign.rotation.y=angle+Math.PI;
+    sign.userData.exhibitionIntroduction=true;
+    world.add(sign);
+  }
   const courtyardAssets=new AbortController();
   let updateSeason                                                            ;
   if (courtyard && sunlight) {
     const garden=courtyardGarden(courtyard,courtyardAssets.signal,()=>{
       if (sunlight.castShadow) renderer.shadowMap.needsUpdate=true;
-    },daylight,round?data.spawn:undefined);
+    },daylight,round?seasonStart:undefined);
     updateSeason=garden.updateSeason;
     world.add(garden.group,courtyardWindows(courtyard,daylight,probe),sunlight,sunlight.target);
   }
@@ -781,7 +877,7 @@ export function mountGallery(canvas                   , data      , options     
     camera.updateMatrixWorld();
     const hit=hoverPoint && cast(hoverPoint.x,hoverPoint.y);
     const hovered=hit && hit.object.userData.caption && hit.distance<=12 ? hit.object : null;
-    canvas.classList.toggle('over-artwork',!!hovered);
+    canvas.classList.toggle('over-artwork',!!hovered || !!hit?.object.userData.exhibitionIntroduction);
     let reading=false;
     let nearest=2.35**2;
     let target                 ;
@@ -838,6 +934,10 @@ export function mountGallery(canvas                   , data      , options     
         const edge=cast(x+dx*padX,y+dy*padY);
         if (edge?.object.userData.caption && edge.object.userData.surfaceId===wall && edge.distance<7) {hit=edge;break;}
       }
+    }
+    if (hit?.object.userData.exhibitionIntroduction && hit.distance<6) {
+      options.onIntroduction?.();
+      return true;
     }
     if (hit?.object.userData.art && (options.editor || hit.object.userData.caption) && hit.distance<=12) {
       options.onArt(hit.object.userData.art,hit.object.userData.placementId);
