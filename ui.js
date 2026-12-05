@@ -312,7 +312,7 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,onPhoto,editor=
   const [stick,setStick]=useState({x:0,y:0});
   const [nearby,setNearby]=useState               (null);
   const [nearTourEnd,setNearTourEnd]=useState(false);
-  const stickPointer=useRef                                            (null);
+  const stickContact=useRef                                                                     (null);
   const joystickTaught=useRef(false);
   const [joystickHint,setJoystickHint]=useState(false);
   useEffect(()=>{
@@ -321,10 +321,13 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,onPhoto,editor=
     return ()=>clearTimeout(timeout);
   },[joystickHint]);
   const resetStick=()=>{
-    const pointer=stickPointer.current;
-    stickPointer.current=null;
-    if (pointer?.control.hasPointerCapture(pointer.id)) pointer.control.releasePointerCapture(pointer.id);
+    const contact=stickContact.current;
+    stickContact.current=null;
+    gallery.current?.stick(0,0);
     setStick(current=>current.x || current.y?{x:0,y:0}:current);
+    if (contact?.source==='pointer' && contact.control.hasPointerCapture(contact.id)) {
+      try { contact.control.releasePointerCapture(contact.id); } catch { /* The contact may have ended. */ }
+    }
   };
   useEffect(() => {
     try {
@@ -371,23 +374,81 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,onPhoto,editor=
     return ()=>window.removeEventListener('keydown',shortcut);
   },[editor,failed,started,artOpen]);
 
-  const move = (event             ) => {
-    const control = event.currentTarget                     ;
-    if (artOpen || !control.hasPointerCapture(event.pointerId)) return;
+  function moveStick(control                  ,clientX       ,clientY       ) {
     const rect=control.getBoundingClientRect();
-    let x=(event.clientX-rect.left-rect.width/2)/(rect.width*.45);
-    let y=(event.clientY-rect.top-rect.height/2)/(rect.height*.45);
-    const size=Math.max(1,Math.hypot(x,y));
-    x/=size;
-    y/=size;
+    if (!rect.width || !rect.height) {resetStick();return;}
+    const offsetX=(clientX-rect.left-rect.width/2)/(rect.width*.45);
+    const offsetY=(clientY-rect.top-rect.height/2)/(rect.height*.45);
+    const size=Math.max(1,Math.hypot(offsetX,offsetY));
+    const x=offsetX/size,y=offsetY/size;
     setStick({x,y});
     gallery.current?.stick(x,y);
-  };
-  const stop = (event             ) => {
-    if (stickPointer.current?.id!==event.pointerId) return;
-    resetStick();
-    gallery.current?.stick(0,0);
-  };
+  }
+  useEffect(()=>{
+    if (failed || !started || artOpen) return;
+    const pointerMove=(event             )=>{
+      const contact=stickContact.current;
+      if (contact?.source!=='pointer' || contact.id!==event.pointerId) return;
+      if (event.pointerType!=='touch' && event.buttons===0) {resetStick();return;}
+      moveStick(contact.control,event.clientX,event.clientY);
+    };
+    const pointerEnd=(event             )=>{
+      const contact=stickContact.current;
+      if (contact?.source==='pointer' && contact.id===event.pointerId) resetStick();
+    };
+    const touchMove=(event           )=>{
+      const contact=stickContact.current;
+      if (contact?.source!=='touch') return;
+      const touch=Array.from(event.touches).find(touch=>touch.identifier===contact.id);
+      if (touch) moveStick(contact.control,touch.clientX,touch.clientY);
+      else resetStick();
+    };
+    const touchEnd=(event           )=>{
+      const contact=stickContact.current;
+      if (contact?.source==='touch' && !Array.from(event.touches).some(touch=>touch.identifier===contact.id)) resetStick();
+    };
+    // Listen above the button so release is handled even when capture is lost or the finger leaves it.
+    window.addEventListener('pointermove',pointerMove,true);
+    window.addEventListener('pointerup',pointerEnd,true);
+    window.addEventListener('pointercancel',pointerEnd,true);
+    window.addEventListener('lostpointercapture',pointerEnd,true);
+    window.addEventListener('touchmove',touchMove,{capture:true,passive:true});
+    window.addEventListener('touchend',touchEnd,true);
+    window.addEventListener('touchcancel',touchEnd,true);
+    return ()=>{
+      window.removeEventListener('pointermove',pointerMove,true);
+      window.removeEventListener('pointerup',pointerEnd,true);
+      window.removeEventListener('pointercancel',pointerEnd,true);
+      window.removeEventListener('lostpointercapture',pointerEnd,true);
+      window.removeEventListener('touchmove',touchMove,true);
+      window.removeEventListener('touchend',touchEnd,true);
+      window.removeEventListener('touchcancel',touchEnd,true);
+      resetStick();
+    };
+  },[failed,started,artOpen]);
+
+  function teachTouchMovement() {
+    if (editor || joystickTaught.current) return;
+    joystickTaught.current=true;
+    setJoystickHint(true);
+  }
+  function startStickTouch(event           ) {
+    if (stickContact.current) return;
+    const touch=event.changedTouches[0];
+    if (!touch) return;
+    const control=event.currentTarget                     ;
+    stickContact.current={control,id:touch.identifier,source:'touch'};
+    teachTouchMovement();
+    moveStick(control,touch.clientX,touch.clientY);
+  }
+  function startStickPointer(event             ) {
+    if (stickContact.current || event.button!==0 || (event.pointerType==='touch' && 'ontouchstart' in window)) return;
+    const control=event.currentTarget                     ;
+    stickContact.current={control,id:event.pointerId,source:'pointer'};
+    try { control.setPointerCapture(event.pointerId); } catch { /* Window listeners handle this contact. */ }
+    if (event.pointerType==='touch') teachTouchMovement();
+    moveStick(control,event.clientX,event.clientY);
+  }
   const start = () => {
     setStarted(true);
     gallery.current?.enable(true);
@@ -412,18 +473,7 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,onPhoto,editor=
       editor && h('button',{onClick:()=>gallery.current?.reset()},'처음 위치')
     ),
     !failed && started && !artOpen && h('button',{className:'joystick','aria-label':'터치 이동',
-      onPointerDown:(event             )=>{
-        if (stickPointer.current) return;
-        const control=event.currentTarget                     ;
-        control.setPointerCapture(event.pointerId);
-        stickPointer.current={control,id:event.pointerId};
-        if (!editor && event.pointerType==='touch' && !joystickTaught.current) {
-          joystickTaught.current=true;
-          setJoystickHint(true);
-        }
-        move(event);
-      },
-      onPointerMove:move,onPointerUp:stop,onPointerCancel:stop,onLostPointerCapture:stop},
+      onPointerDown:startStickPointer,onTouchStart:startStickTouch},
       h('span',{style:{transform:`translate(${stick.x*23}px,${stick.y*23}px)`}})),
     !failed && started && !artOpen && joystickHint && h('p',{className:'joystick-hint',role:'status'},
       '화면을 좌우로 밀어 둘러보세요.'),
