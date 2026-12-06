@@ -2,6 +2,7 @@ import {createElement as h, useEffect, useLayoutEffect, useMemo, useRef, useStat
                                                                               
 import {collides,exhibitionIntroduction,exhibitionVestibule,length,onSurface} from './scene.js';
 import {mountGallery,photoUrl} from './three-gallery.js';
+                                                                       
 import {visitorRooms} from './visitor-rooms.js';
 import {browserFullscreen} from './browser-fullscreen.js';
 export {h,useEffect,useRef,useState};
@@ -286,7 +287,7 @@ function CaptionDialog({art,onClose}                           ) {
       art.description && h('p',null,art.description)));
 }
 
-function ExhibitionIntroductionDialog({onClose}                   ) {
+function IntroductionDialog({introduction,onClose}                                                   ) {
   const ref=useRef                        (null);
   useEffect(()=>{
     const dialog=ref.current;
@@ -294,16 +295,19 @@ function ExhibitionIntroductionDialog({onClose}                   ) {
     return ()=>dialog?.close();
   },[]);
   const intro=exhibitionIntroduction;
+  const exhibition=introduction==='exhibition';
   return h('dialog',{ref,className:'caption-dialog exhibition-intro-dialog','aria-labelledby':'exhibition-intro-title',
     onCancel:(event      )=>{event.preventDefault();onClose();},
     onClick:(event           )=>{if (event.target===ref.current) onClose();}},
     h('div',{className:'caption-content'},
-      h('button',{type:'button',className:'caption-close','aria-label':'전시 서문 닫기',onClick:onClose},h(ViewerIcon,{name:'close'})),
-      h('h2',{id:'exhibition-intro-title'},intro.title),
-      h('p',{className:'exhibition-intro-subtitle',lang:'en'},intro.subtitle),
-      h('p',{className:'exhibition-intro-artists'},intro.artists),
-      ...intro.paragraphs.map((paragraph,i)=>h('p',{key:i},paragraph)),
-      h('p',{className:'exhibition-intro-coda',lang:'en'},intro.coda)));
+      h('button',{type:'button',className:'caption-close','aria-label':'서문 닫기',onClick:onClose},h(ViewerIcon,{name:'close'})),
+      h('h2',{id:'exhibition-intro-title'},exhibition?intro.title:introduction.artist.trim()||'작가 서문'),
+      exhibition ? [
+        h('p',{key:'subtitle',className:'exhibition-intro-subtitle',lang:'en'},intro.subtitle),
+        h('p',{key:'artists',className:'exhibition-intro-artists'},intro.artists),
+        ...intro.paragraphs.map((paragraph,i)=>h('p',{key:i},paragraph)),
+        h('p',{key:'coda',className:'exhibition-intro-coda',lang:'en'},intro.coda)
+      ] : introduction.text.trim() && h('p',null,introduction.text)));
 }
 
                                                                                            
@@ -312,14 +316,14 @@ function ExhibitionIntroductionDialog({onClose}                   ) {
 
 export function Viewport({scene,started,setStarted,artOpen,onArt,onPhoto,editor=false,onFailure,navigation,overlay,openingPlacement,openingImage,tourEnd,vestibule,onIntroduction}  
                                                                                 
-                                                                                             
+                                                                                                                                   
                                               
                                                                       
                            
                                                         
                  
                                                     
-                           
+                                                   
  ) {
   const canvas = useRef                        (null);
   const gallery = useRef                                      (null);
@@ -355,7 +359,7 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,onPhoto,editor=
     try {
       if (!canvas.current) return;
       gallery.current=mountGallery(canvas.current,scene,{editor,openingPlacement,openingImage,tourEnd,vestibule,onTourEnd:setNearTourEnd,
-        onIntroduction:()=>handlers.current.onIntroduction?.(),
+        onIntroduction:onIntroduction ? intro=>handlers.current.onIntroduction?.(intro) : undefined,
         onArt:(art,key)=>handlers.current.onArt(art,key),onPhoto:(art,key)=>handlers.current.onPhoto?.(art,key),
         onNearby:editor?undefined:(art,placementId)=>setNearby(art?{art,placementId}:null),
         onPhotoAnchor:editor?undefined:anchor=>{
@@ -382,7 +386,7 @@ export function Viewport({scene,started,setStarted,artOpen,onArt,onPhoto,editor=
       gallery.current?.dispose();
       gallery.current=null;
     };
-  },[scene,editor,navigation,openingPlacement,openingImage,tourEnd,vestibule]);
+  },[scene,editor,navigation,openingPlacement,openingImage,tourEnd,vestibule,!!onIntroduction]);
   useEffect(()=>gallery.current?.enable(started),[started]);
   useEffect(()=>gallery.current?.pause(!!artOpen),[artOpen]);
   useEffect(()=>gallery.current?.setThirdPerson(thirdPerson),[thirdPerson]);
@@ -624,7 +628,7 @@ export function Viewer({scene,kind,onBack,showStudio=true,audioOrigin}
   const entryTask=useRef                                                                        (null);
   const openingImage=useRef                                                   (undefined);
   const [detail,setDetail]=useState             (null);
-  const [introductionOpen,setIntroductionOpen]=useState(false);
+  const [introduction,setIntroduction]=useState                         (null);
   const [selectedPlacement,setSelectedPlacement]=useState             (null);
   const [noWebGL,setNoWebGL]=useState(false);
   const [sidePanel,setSidePanel]=useState            (null);
@@ -839,7 +843,7 @@ export function Viewer({scene,kind,onBack,showStudio=true,audioOrigin}
           onClick:()=>togglePanel('works')},h(ViewerIcon,{name:'menu'})),
         vestibule && h('button',{type:'button','aria-haspopup':'dialog',onClick:()=>{
         setSidePanel(null);
-        setIntroductionOpen(true);
+        setIntroduction('exhibition');
       }},'전시 서문'),
       showInfo && h('button',{type:'button','aria-expanded':sidePanel==='info','aria-controls':'viewer-info',
           onClick:()=>togglePanel('info')},'전시 정보')
@@ -918,9 +922,9 @@ export function Viewer({scene,kind,onBack,showStudio=true,audioOrigin}
   );
   return h('div',{ref:viewer,className:'viewer is-walking'},
     h('main',{'aria-label':scene.title+' 3D 관람'},
-      h(Viewport,{scene,started,setStarted:start,artOpen:!!detail||!!sidePanel||fullscreenNotice||moving||introductionOpen,
+      h(Viewport,{scene,started,setStarted:start,artOpen:!!detail||!!sidePanel||fullscreenNotice||moving||!!introduction,
         openingPlacement:firstPlacement?.id,openingImage:openingImage.current,tourEnd,vestibule,
-        onIntroduction:()=>setIntroductionOpen(true),
+        onIntroduction:setIntroduction,
         onArt:(art    ,placementId       )=>{
           listOrigin.current=null;
           openWork(art,placementId,'caption');
@@ -930,7 +934,7 @@ export function Viewer({scene,kind,onBack,showStudio=true,audioOrigin}
         },onFailure:setNoWebGL,navigation,overlay:controls})
     ),
     h('div',{ref:fadeLayer,className:`viewer-jump-fade${moving?' is-active':''}`,'aria-hidden':true}),
-    introductionOpen && h(ExhibitionIntroductionDialog,{onClose:()=>setIntroductionOpen(false)}),
+    introduction && h(IntroductionDialog,{introduction,onClose:()=>setIntroduction(null)}),
     detail?.mode==='caption' && h(CaptionDialog,{art:detail.art,onClose:closeWork}),
     detail && detail.mode!=='caption' && h(WorkDialog,{art:detail.art,index:detailIndex,total:workOrder.length,
       onStep:stepWork,onClose:closeWork,listOrigin:listOrigin.current,photoOnly:detail.mode==='photo'})
