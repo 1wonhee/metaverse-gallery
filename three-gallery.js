@@ -46,21 +46,24 @@ export function photoUrl(assetId        , variant = 'display') {
 
 function entranceArrow(portal        ,door        ) {
   const shape=new T.Shape();
-  shape.moveTo(-.055,-1.04);
-  shape.quadraticCurveTo(0,-1.10,.055,-1.04);
-  shape.lineTo(.055,.36);
-  shape.quadraticCurveTo(.055,.63,-.21,.63);
-  shape.lineTo(-.65,.63);
-  shape.lineTo(-.65,.79);
-  shape.lineTo(-.98,.575);
-  shape.lineTo(-.65,.36);
-  shape.lineTo(-.65,.52);
-  shape.lineTo(-.21,.52);
-  shape.quadraticCurveTo(-.055,.52,-.055,.36);
+  shape.moveTo(-.047,-.99);
+  shape.bezierCurveTo(-.047,-1.05,.047,-1.05,.047,-.99);
+  shape.lineTo(.047,.28);
+  shape.bezierCurveTo(.047,.51,-.103,.65,-.327,.65);
+  shape.lineTo(-.62,.65);
+  shape.lineTo(-.62,.74);
+  shape.quadraticCurveTo(-.62,.775,-.65,.756);
+  shape.lineTo(-.91,.63);
+  shape.quadraticCurveTo(-.965,.601,-.91,.572);
+  shape.lineTo(-.65,.446);
+  shape.quadraticCurveTo(-.62,.427,-.62,.462);
+  shape.lineTo(-.62,.552);
+  shape.lineTo(-.327,.552);
+  shape.bezierCurveTo(-.163,.552,-.047,.452,-.047,.28);
   shape.closePath();
 
   const arrow=new T.Mesh(new T.ShapeGeometry(shape,10),new T.MeshBasicMaterial({
-    color:'#f5f3ed',transparent:true,opacity:.89,depthWrite:false,toneMapped:false
+    color:'#f0ede5',transparent:true,opacity:.73,depthWrite:false,toneMapped:false
   }));
   const {tangent}=surfaceAxes(portal);
   const threshold=onSurface(portal,door.offset);
