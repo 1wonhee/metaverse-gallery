@@ -236,7 +236,7 @@ function snowfall(center      ,radius       ) {
   geometry.setAttribute('position',new T.BufferAttribute(positions,3));
   geometry.setAttribute('snowTraits',new T.BufferAttribute(traits,3));
   geometry.boundingSphere=new T.Sphere(new T.Vector3(0,height*.5,0),Math.hypot(radius,height*.5)+.1);
-  const material=new T.PointsMaterial({color:'#f6f9ff',size:.065,transparent:true,depthWrite:false});
+  const material=new T.PointsMaterial({color:'#f6f9ff',size:.125,transparent:true,depthWrite:false});
   const elapsed={value:0},strength={value:0};
   material.onBeforeCompile=shader=>{
     shader.uniforms.snowTime=elapsed;
@@ -246,7 +246,7 @@ function snowfall(center      ,radius       ) {
     shader.vertexShader=`
       attribute vec3 snowTraits;
       uniform float snowTime,snowHeight,snowDrift;
-      varying float snowVisibility;
+      varying float snowVisibility,snowSpin,snowDetail;
     `+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       float travel=fract(snowTraits.x+snowTime*snowTraits.y/snowHeight);
@@ -254,14 +254,37 @@ function snowfall(center      ,radius       ) {
       transformed.xz+=vec2(sin(sway),cos(sway*.84))*snowDrift*.70;
       transformed.y=.04+(1.0-travel)*snowHeight;
       snowVisibility=smoothstep(0.0,.12,travel)*(1.0-smoothstep(.83,1.0,travel));
-    `).replace('gl_PointSize = size;', 'gl_PointSize = size * snowTraits.z;');
+      snowSpin=snowTraits.x*6.283185+snowTime*(.24+snowTraits.y*.30);
+    `).replace('gl_PointSize = size;', 'gl_PointSize = size * snowTraits.z;')
+      .replace('#include <logdepthbuf_vertex>',`
+        gl_PointSize=min(gl_PointSize,20.0);
+        snowDetail=smoothstep(5.0,12.0,gl_PointSize);
+        #include <logdepthbuf_vertex>
+      `);
     shader.fragmentShader=`
       uniform float snowStrength;
-      varying float snowVisibility;
+      varying float snowVisibility,snowSpin,snowDetail;
+      float snowStroke(vec2 point,vec2 start,vec2 end) {
+        vec2 segment=end-start;
+        float along=clamp(dot(point-start,segment)/dot(segment,segment),0.0,1.0);
+        return length(point-start-along*segment);
+      }
     `+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
-      float edge=1.0-smoothstep(.10,.50,length(gl_PointCoord-vec2(.5)));
-      diffuseColor.a *= edge*snowVisibility*snowStrength*.82;
+      vec2 pixel=gl_PointCoord-vec2(.5);
+      float radius=length(pixel);
+      float edge=1.0-smoothstep(.12,.50,radius);
+      if (snowDetail>0.0) {
+        // Fold a full turn into one symmetric arm to draw six identical branches.
+        float angle=atan(pixel.y,pixel.x==0.0 ? .000001 : pixel.x);
+        float wedge=mod(angle+snowSpin+.523599,1.047198)-.523599;
+        vec2 arm=radius*vec2(cos(wedge),abs(sin(wedge)));
+        float stem=snowStroke(arm,vec2(0.0),vec2(.425,0.0));
+        float branch=snowStroke(arm,vec2(.24,0.0),vec2(.33,.11));
+        float crystal=1.0-smoothstep(.018,.068,min(stem,branch));
+        edge=mix(edge,max(crystal,edge*.23),snowDetail);
+      }
+      diffuseColor.a *= edge*snowVisibility*snowStrength*.94;
     `);
   };
   const mesh=new T.Points(geometry,material);
