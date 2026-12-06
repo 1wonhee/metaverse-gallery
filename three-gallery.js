@@ -818,6 +818,9 @@ export function mountGallery(canvas                   , data      , options     
     options.onPhotoAnchor?.(anchor);
   }
   const textureLimit = touch.matches ? 12 : 24;
+  const photoTextureDistance=20;
+  const photoViewFrustum=new T.Frustum();
+  const photoViewProjection=new T.Matrix4();
   function preparePhoto(texture          ) {
     const limit=Math.min(touch.matches?2048:3000,renderer.capabilities.maxTextureSize);
     const source=texture.image                    ;
@@ -853,16 +856,27 @@ export function mountGallery(canvas                   , data      , options     
     lastUpdate = now;
     camera.updateMatrixWorld();
     const dist = (o                    ) => Math.hypot(position.x-o.x,position.z-o.z);
-    const nearby = [...visibleArtwork].sort((a,b) => dist(a.position)-dist(b.position))
-      .filter(pic => dist(pic.position) < 12).slice(0,textureLimit);
+    photoViewFrustum.setFromProjectionMatrix(photoViewProjection.multiplyMatrices(
+      camera.projectionMatrix,camera.matrixWorldInverse));
+    const nearby=visibleArtwork.flatMap(pic=>{
+      const distance=dist(pic.position);
+      if (distance>photoTextureDistance) return [];
+      pic.updateWorldMatrix(false,false);
+      // Favor photos in view over nearer ones behind the visitor or facing away.
+      const front=(camera.position.x-pic.position.x)*Math.sin(pic.rotation.y)+
+        (camera.position.z-pic.position.z)*Math.cos(pic.rotation.y)>0;
+      const inView=front && photoViewFrustum.intersectsObject(pic);
+      const loaded=textures.get('texture:'+pic.userData.art.assetId)?.map;
+      const score=distance+(inView?0:photoTextureDistance)-(loaded ? .75 : 0);
+      return [{pic,distance,score}];
+    }).sort((a,b)=>a.score-b.score).slice(0,textureLimit);
     const wanted=new Map                                                     ();
     const detailDistances=new Map               ();
-    for (const pic of nearby) {
+    for (const {pic,distance} of nearby) {
       const {assetId}=pic.userData.art;
       wanted.set('texture:'+assetId,{assetId,variant:'texture'});
       if (options.editor || !textures.get('texture:'+assetId)?.map) continue;
       const retained=textures.has('display:'+assetId);
-      const distance=dist(pic.position);
       if (distance>(retained?8.8:8)) continue;
       projection.copy(pic.position).project(camera);
       const center=Math.hypot(projection.x,projection.y);
