@@ -40,21 +40,23 @@ function foliageMask(material           ,coverage               ,blend          
   };
 }
 
-function snowySurface(material                       ,snow               ,strength       ) {
+function snowySurface(material                       ,snow               ,strength       ,groundFade=0) {
   material.onBeforeCompile=shader=>{
     shader.uniforms.seasonSnow=snow;
     shader.uniforms.snowCover={value:strength};
+    shader.uniforms.snowGroundFade={value:groundFade};
     shader.vertexShader='varying vec3 snowPoint; varying float snowFacing;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>',
       '#include <begin_vertex>\n snowPoint=(modelMatrix*vec4(transformed,1.0)).xyz;\n snowFacing=normalize(mat3(modelMatrix)*normal).y;');
-    shader.fragmentShader='varying vec3 snowPoint; varying float snowFacing; uniform float seasonSnow,snowCover;\n'+
+    shader.fragmentShader='varying vec3 snowPoint; varying float snowFacing; uniform float seasonSnow,snowCover,snowGroundFade;\n'+
       shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         vec3 flake=snowPoint*2.8;
         float drift=sin(flake.x+sin(flake.z*.62))*sin(flake.z+cos(flake.x*.49));
         float lift=smoothstep(.28,.82,snowFacing+drift*.16);
         float thin=smoothstep(.04,.64,seasonSnow+drift*.17);
-        float pack=lift*thin*seasonSnow*snowCover;
+        float aboveBase=mix(1.0,mix(.20,1.0,smoothstep(.12,1.0,snowPoint.y)),snowGroundFade);
+        float pack=lift*thin*seasonSnow*snowCover*aboveBase;
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.84,.89,.94),pack);
       `);
   };
@@ -216,11 +218,69 @@ function windfall(anchors            ,center      ,radius       ,spring        )
   };
 }
 
-export function makeCourtyardSeasons(group        ,center      ,radius       ,start      ,
+function snowfall(center      ,radius       ) {
+  const random=seededRandom(681);
+  const count=Math.round(T.MathUtils.clamp(radius*radius*3.2,120,1100));
+  const height=T.MathUtils.clamp(radius*.72,5,12);
+  const drift=Math.min(.34,radius*.12);
+  const positions=new Float32Array(count*3);
+  const traits=new Float32Array(count*3);
+  for (let i=0;i<count;i++) {
+    const angle=random()*turn;
+    const distance=Math.sqrt(random())*(radius-drift);
+    positions[i*3]=Math.cos(angle)*distance;
+    positions[i*3+2]=Math.sin(angle)*distance;
+    traits.set([random(),.43+random()*.52,.55+random()*.92],i*3);
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.BufferAttribute(positions,3));
+  geometry.setAttribute('snowTraits',new T.BufferAttribute(traits,3));
+  geometry.boundingSphere=new T.Sphere(new T.Vector3(0,height*.5,0),Math.hypot(radius,height*.5)+.1);
+  const material=new T.PointsMaterial({color:'#f6f9ff',size:.065,transparent:true,depthWrite:false});
+  const elapsed={value:0},strength={value:0};
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.snowTime=elapsed;
+    shader.uniforms.snowHeight={value:height};
+    shader.uniforms.snowDrift={value:drift};
+    shader.uniforms.snowStrength=strength;
+    shader.vertexShader=`
+      attribute vec3 snowTraits;
+      uniform float snowTime,snowHeight,snowDrift;
+      varying float snowVisibility;
+    `+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      float travel=fract(snowTraits.x+snowTime*snowTraits.y/snowHeight);
+      float sway=snowTime*.63+snowTraits.x*6.283185;
+      transformed.xz+=vec2(sin(sway),cos(sway*.84))*snowDrift*.70;
+      transformed.y=.04+(1.0-travel)*snowHeight;
+      snowVisibility=smoothstep(0.0,.12,travel)*(1.0-smoothstep(.83,1.0,travel));
+    `).replace('gl_PointSize = size;', 'gl_PointSize = size * snowTraits.z;');
+    shader.fragmentShader=`
+      uniform float snowStrength;
+      varying float snowVisibility;
+    `+shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      float edge=1.0-smoothstep(.10,.50,length(gl_PointCoord-vec2(.5)));
+      diffuseColor.a *= edge*snowVisibility*snowStrength*.82;
+    `);
+  };
+  const mesh=new T.Points(geometry,material);
+  mesh.name='Winter snowfall';
+  mesh.position.set(center.x,0,center.z);
+  mesh.visible=false;
+  return {mesh,update(winter       ,dt       ) {
+    mesh.visible=winter>0;
+    strength.value=winter;
+    if (mesh.visible) elapsed.value+=dt;
+  }};
+}
+
+export function makeCourtyardSeasons(group        ,center      ,radius       ,snowRadius       ,start      ,
   lawn                       ,gravel                       ,grassSeasons                  ,onShadowChange         ) {
   const state={value:seasonsAt(start,center,start)};
   const cover={value:.34},snow={value:0};
   const fallen=groundLeaves(center,radius);
+  const fallingSnow=snowfall(center,snowRadius);
   const groundCapacity=fallen.instanceMatrix.count;
   const flowerCapacity=3000;
   const colors=['#9ba26b','#7b8f53','#927f54','#8d8b7a'].map(v=>new T.Color(v));
@@ -230,7 +290,7 @@ export function makeCourtyardSeasons(group        ,center      ,radius       ,st
   let autumnFall                                      ;
   let previousTime                 ;
   let lastX=Infinity,lastZ=Infinity,lastShadow=-1,lastShadowUpdate=-Infinity;
-  group.add(fallen);
+  group.add(fallen,fallingSnow.mesh);
   snowySurface(lawn,snow,1);
   snowySurface(gravel,snow,.96);
 
@@ -258,7 +318,7 @@ export function makeCourtyardSeasons(group        ,center      ,radius       ,st
       const material=object.material                          ;
       const fringe=!!object.userData.seasonalFoliage;
       if (!material.alphaTest && !fringe) {
-        snowySurface(material,snow,.86);
+        snowySurface(material,snow,.60,1);
         return;
       }
       const position=object.geometry.getAttribute('position');
@@ -305,6 +365,7 @@ export function makeCourtyardSeasons(group        ,center      ,radius       ,st
       previousTime=now;
       springFall?.update(state.value.x,dt);
       autumnFall?.update(state.value.z,dt);
+      fallingSnow.update(state.value.w,dt);
     },
     addTree,
   };

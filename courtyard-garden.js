@@ -427,7 +427,7 @@ function lawnGrass(rim            ,center      ,area       ,bareX       ,bareZ  
   }};
 }
 
-function taperedWood(path                   ,thickness       ,segments       ,sides       ,root=false) {
+function taperedWood(path                   ,thickness       ,segments       ,sides       ) {
   const wood=new T.TubeGeometry(path,segments,thickness,sides);
   const positions=wood.getAttribute('position'),uv=wood.getAttribute('uv');
   const point=new T.Vector3();
@@ -435,7 +435,7 @@ function taperedWood(path                   ,thickness       ,segments       ,si
   for (let i=0;i<=segments;i++) {
     const along=i/segments;
     const center=path.getPointAt(along);
-    const taper=.035+.965*(1-along)**(root?1.65:1.23);
+    const taper=.035+.965*(1-along)**1.23;
     for (let j=0;j<=sides;j++) {
       const index=i*(sides+1)+j;
       const grain=1+.11*Math.sin(j*2*Math.PI/sides*3+along*5);
@@ -464,7 +464,8 @@ function dressOldOak(tree        ,yard        ,center      ,crownRadius       ) 
   const top=barkPoints.reduce((height,point)=>Math.max(height,point.y),0);
   const turn=Math.PI*2;
   const width=Math.min(1.35,crownRadius/11.5);
-  let seed=7641;
+  // Retain the established bough layout after removing the added roots.
+  let seed=1506512189;
   const random=()=>{
     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
     return seed/4294967296;
@@ -474,14 +475,6 @@ function dressOldOak(tree        ,yard        ,center      ,crownRadius       ) 
   const leaves         =[],colors         =[];
   const greens=['#354a27','#48652c','#567235','#648744','#788e49'].map(color=>new T.Color(color));
 
-  for (let i=0;i<9;i++) {
-    const angle=i*turn/9+(random()-.5)*.36;
-    const length=width*(2.9+random()*1.65);
-    const start=at(angle,.37*width,(.74+random()*.78)*width);
-    const path=new T.CatmullRomCurve3([start,at(angle,.94*width,.70*width),
-      at(angle+.15,length*.52,.21*width),at(angle+.25,length,-.07)]);
-    wood.push(taperedWood(path,(.31+random()*.24)*width,10,9,true));
-  }
   for (let i=0;i<16;i++) {
     const angle=i*turn/16+(random()-.5)*.31;
     const reach=crownRadius*(.55+random()*.29);
@@ -530,7 +523,7 @@ function dressOldOak(tree        ,yard        ,center      ,crownRadius       ) 
   const barkGeometry=mergeGeometries(wood);
   for (const part of wood) part.dispose();
   const ribs=new T.Mesh(barkGeometry,trunk.material);
-  ribs.name='Old oak roots and drooping boughs';
+  ribs.name='Old oak drooping boughs';
   const foliage=new T.BufferGeometry();
   foliage.setAttribute('position',new T.Float32BufferAttribute(leaves,3));
   foliage.setAttribute('color',new T.Float32BufferAttribute(colors,3));
@@ -584,7 +577,14 @@ export function courtyardGarden(ring          ,signal            ,onTreeReady   
   const lawnRadius=Math.sqrt(lawnArea/Math.PI);
   const lawnCenter=new T.Vector2(centerX,-centerZ);
   const crownRadius=Math.min(...lawnPoints.map(point=>point.distanceTo(lawnCenter)));
-  const seasons=start?makeCourtyardSeasons(group,center,lawnRadius,start,
+  // Use the closest lawn edge so the snowfall stays inside the courtyard.
+  const snowRadius=Math.min(...lawnPoints.map((point,i)=>{
+    const edge=lawnPoints[(i+1)%lawnPoints.length].clone().sub(point);
+    const toCenter=lawnCenter.clone().sub(point);
+    const along=T.MathUtils.clamp(toCenter.dot(edge)/edge.lengthSq(),0,1);
+    return toCenter.addScaledVector(edge,-along).length();
+  }));
+  const seasons=start?makeCourtyardSeasons(group,center,lawnRadius,snowRadius,start,
     lawn.material,gravel.material,grass.seasons,onTreeReady):null;
 
   const sky=new T.Mesh(new T.SphereGeometry(98,30,15),new T.ShaderMaterial({
