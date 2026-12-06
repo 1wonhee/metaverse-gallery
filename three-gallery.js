@@ -44,6 +44,34 @@ export function photoUrl(assetId        , variant = 'display') {
   
                                          
 
+function entranceArrow(portal        ,door        ) {
+  const shape=new T.Shape();
+  shape.moveTo(-.055,-1.04);
+  shape.quadraticCurveTo(0,-1.10,.055,-1.04);
+  shape.lineTo(.055,.36);
+  shape.quadraticCurveTo(.055,.63,-.21,.63);
+  shape.lineTo(-.65,.63);
+  shape.lineTo(-.65,.79);
+  shape.lineTo(-.98,.575);
+  shape.lineTo(-.65,.36);
+  shape.lineTo(-.65,.52);
+  shape.lineTo(-.21,.52);
+  shape.quadraticCurveTo(-.055,.52,-.055,.36);
+  shape.closePath();
+
+  const arrow=new T.Mesh(new T.ShapeGeometry(shape,10),new T.MeshBasicMaterial({
+    color:'#f5f3ed',transparent:true,opacity:.89,depthWrite:false,toneMapped:false
+  }));
+  const {tangent}=surfaceAxes(portal);
+  const threshold=onSurface(portal,door.offset);
+  arrow.name='Exhibition entrance direction';
+  arrow.position.set(threshold.x,.008,threshold.z);
+  arrow.rotation.set(-Math.PI/2,Math.PI-Math.atan2(tangent.z,tangent.x),0,'YXZ');
+  arrow.scale.setScalar(Math.min(1,door.width/1.54));
+  arrow.raycast=()=>{};
+  return arrow;
+}
+
 function artistIntroTexture(intro                                                ,font       ,wallColor       ) {
   const sheet=document.createElement('canvas');
   sheet.width=1024;
@@ -381,7 +409,7 @@ export function mountGallery(canvas                   , data      , options     
     roofExtension.position.y=portal.height;
     roofExtension.rotation.x=Math.PI/2;
     roofExtension.castShadow=!!sunlight?.castShadow;
-    world.add(floorExtension,roofExtension);
+    world.add(floorExtension,roofExtension,entranceArrow(portal,door));
 
     const casing=new T.MeshStandardMaterial({color:'#41413b',roughness:.47,metalness:.38,envMap:probe??null});
     const trim=(offset       ,y       ,w       ,h       )=>{
