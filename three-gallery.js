@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { EYE_HEIGHT, exhibitionIntroduction, exhibitionVestibule, artworkFrameMargin, collides, courtyardGlazing, length, onSurface, roundGalleryBoundary, sceneBounds, surfaceAxes, walk, wallParts, wallTextDefaults } from './scene.js';
+import { EYE_HEIGHT, exhibitionWallCopy, exhibitionVestibule, artworkFrameMargin, collides, courtyardGlazing, length, onSurface, roundGalleryBoundary, sceneBounds, surfaceAxes, walk, wallParts, wallTextDefaults } from './scene.js';
                                                                       
 import {architecturalLightProbe, courtyardWallLighting, ceilingPaneling, ceilingTextures, downlights, finishCeilingGeometry, finishTextures, finishedWall, printShadowTexture, reflectCourtyardWindows, slimFrame, visitorShadowTexture, wallContactStrip, wallContactTexture} from './gallery-finish.js';
 import {cameraObstacle, cameraSweep, makeVisitorAvatar} from './visitor-avatar.js';
@@ -174,19 +174,16 @@ function paintLine(paint                         ,text       ,y       ,width    
   paint.fillText(characters.join('').trimEnd()+'…',42,y);
 }
 
-function exhibitionSign(font       ,wallColor       ,hint        ) {
+function exhibitionSign(intro                                                   ,font       ,wallColor       ,hint        ) {
   const sheet=document.createElement('canvas');
   sheet.width=1024;
   const paint=sheet.getContext('2d') ;
-  const intro=exhibitionIntroduction;
   const width=880;
   const x=952;
-  const lines=[
-    {text:intro.title,y:91,style:'650 65px',alpha:1},
-    {text:intro.subtitle,y:147,style:'430 36px',alpha:1},
-    {text:intro.artists,y:209,style:'600 30px',alpha:1}
-  ];
-  let y=282;
+  const lines=[{text:intro.title,y:91,style:'650 65px',alpha:1}];
+  if (intro.subtitle) lines.push({text:intro.subtitle,y:147,style:'430 36px',alpha:1});
+  if (intro.artists) lines.push({text:intro.artists,y:209,style:'600 30px',alpha:1});
+  let y=lines[lines.length-1].y+73;
   const wrap=(text       ,step       ,style       ,alpha=1)=>{
     paint.font=style+' '+font;
     let line='';
@@ -201,8 +198,14 @@ function exhibitionSign(font       ,wallColor       ,hint        ) {
     if (line) lines.push({text:line,y,style,alpha});
     y+=step+26;
   };
-  for (const text of intro.paragraphs) wrap(text,45,'450 31px');
-  wrap(intro.coda,38,'italic 27px',.82);
+  // Long introductions are readable in full in the viewer dialog.
+  if (intro.artists) {
+    for (const text of intro.paragraphs) wrap(text,45,'450 31px');
+  } else {
+    const text=intro.paragraphs.join(' ').replace(/\s+/g,' ').trim();
+    wrap(text.length>440?text.slice(0,440).trimEnd()+'…':text,45,'450 31px');
+  }
+  if (intro.coda) wrap(intro.coda,38,'italic 27px',.82);
   if (hint) lines.push({text:introductionReadHint,y,style:'550 27px',alpha:.65});
   sheet.height=lines[lines.length-1].y+38;
   paint.textAlign='right';
@@ -440,8 +443,9 @@ export function mountGallery(canvas                   , data      , options     
     trim(door.offset,door.height,door.width+.045,.045);
     const solid=wallParts(portal).filter(part=>part.bottom===0)
       .sort((a,b)=>(b.to-b.from)-(a.to-a.from))[0];
-    if (solid && solid.to-solid.from>.36) {
-      const map=exhibitionSign(captionFont,data.appearance.wall,canReadIntroductions);
+    const intro=exhibitionWallCopy(data);
+    if (intro && solid && solid.to-solid.from>.36) {
+      const map=exhibitionSign(intro,captionFont,data.appearance.wall,canReadIntroductions);
       map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
       ownedTextures.add(map);
       const aspect=map.image.height/map.image.width;

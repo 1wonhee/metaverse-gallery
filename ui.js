@@ -1,6 +1,6 @@
 import {createElement as h, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
                                                                               
-import {collides,exhibitionIntroduction,exhibitionVestibule,length,onSurface} from './scene.js';
+import {collides,exhibitionIntroduction,exhibitionVestibule,exhibitionWallCopy,length,onSurface} from './scene.js';
 import {mountGallery,photoUrl} from './three-gallery.js';
                                                                        
 import {visitorRooms} from './visitor-rooms.js';
@@ -287,27 +287,27 @@ function CaptionDialog({art,onClose}                           ) {
       art.description && h('p',null,art.description)));
 }
 
-function IntroductionDialog({introduction,onClose}                                                   ) {
+function IntroductionDialog({scene,introduction,onClose}                                                               ) {
   const ref=useRef                        (null);
   useEffect(()=>{
     const dialog=ref.current;
     dialog?.showModal();
     return ()=>dialog?.close();
   },[]);
-  const intro=exhibitionIntroduction;
   const exhibition=introduction==='exhibition';
+  const intro=exhibition?exhibitionWallCopy(scene):null;
   return h('dialog',{ref,className:'caption-dialog exhibition-intro-dialog','aria-labelledby':'exhibition-intro-title',
     onCancel:(event      )=>{event.preventDefault();onClose();},
     onClick:(event           )=>{if (event.target===ref.current) onClose();}},
     h('div',{className:'caption-content'},
       h('button',{type:'button',className:'caption-close','aria-label':'서문 닫기',onClick:onClose},h(ViewerIcon,{name:'close'})),
-      h('h2',{id:'exhibition-intro-title'},exhibition?intro.title:introduction.artist.trim()||'작가 서문'),
-      exhibition ? [
-        h('p',{key:'subtitle',className:'exhibition-intro-subtitle',lang:'en'},intro.subtitle),
-        h('p',{key:'artists',className:'exhibition-intro-artists'},intro.artists),
+      h('h2',{id:'exhibition-intro-title'},exhibition?(intro?.title??scene.title):introduction.artist.trim()||'작가 서문'),
+      intro ? [
+        intro.subtitle && h('p',{key:'subtitle',className:'exhibition-intro-subtitle',lang:'en'},intro.subtitle),
+        intro.artists && h('p',{key:'artists',className:'exhibition-intro-artists'},intro.artists),
         ...intro.paragraphs.map((paragraph,i)=>h('p',{key:i},paragraph)),
-        h('p',{key:'coda',className:'exhibition-intro-coda',lang:'en'},intro.coda)
-      ] : introduction.text.trim() && h('p',null,introduction.text)));
+        intro.coda && h('p',{key:'coda',className:'exhibition-intro-coda',lang:'en'},intro.coda)
+      ] : !exhibition && introduction.text.trim() && h('p',null,introduction.text)));
 }
 
                                                                                            
@@ -653,6 +653,10 @@ export function Viewer({scene,kind,onBack,showStudio=true,audioOrigin}
   const navigation=useRef                 (null);
   const exhibitionTitle='사라지는 것들';
   const isNamedExhibition=[exhibitionTitle,`《${exhibitionTitle}》`].includes(scene.title.trim());
+  useEffect(()=>{
+    if (kind!=='public') return;
+    document.title=isNamedExhibition?exhibitionIntroduction.title:scene.title;
+  },[kind,isNamedExhibition,scene.title]);
   const tourEnd=useMemo(()=>{
     if (!isNamedExhibition) return;
     const last=scene.placements.at(-1);
@@ -841,7 +845,7 @@ export function Viewer({scene,kind,onBack,showStudio=true,audioOrigin}
         h('button',{ref:worksButton,type:'button',className:'viewer-icon','aria-label':'작품 목록',title:'작품 목록',
           'aria-expanded':sidePanel==='works','aria-controls':'viewer-works',
           onClick:()=>togglePanel('works')},h(ViewerIcon,{name:'menu'})),
-        vestibule && h('button',{type:'button','aria-haspopup':'dialog',onClick:()=>{
+        vestibule && exhibitionWallCopy(scene) && h('button',{type:'button','aria-haspopup':'dialog',onClick:()=>{
         setSidePanel(null);
         setIntroduction('exhibition');
       }},'전시 서문'),
@@ -901,7 +905,7 @@ export function Viewer({scene,kind,onBack,showStudio=true,audioOrigin}
           h('li',null,'오른쪽 아래 눈 아이콘을 눌러 1인칭과 3인칭을 전환하세요.')
         ),
         h('div',{className:'viewer-help-credits'},
-          h('p',null,'전시 제작 · 이원희 @imnotwonhee'),
+          isNamedExhibition && h('p',null,'전시 제작 · 이원희 @imnotwonhee'),
           h('p',null,'아바타 저작권 · ',
             h('a',{href:new URL('./avatars/credits.txt',import.meta.url).href,target:'_blank',rel:'noopener'},'João Baltieri · CC BY 4.0')))
       ),
@@ -934,7 +938,7 @@ export function Viewer({scene,kind,onBack,showStudio=true,audioOrigin}
         },onFailure:setNoWebGL,navigation,overlay:controls})
     ),
     h('div',{ref:fadeLayer,className:`viewer-jump-fade${moving?' is-active':''}`,'aria-hidden':true}),
-    introduction && h(IntroductionDialog,{introduction,onClose:()=>setIntroduction(null)}),
+    introduction && h(IntroductionDialog,{scene,introduction,onClose:()=>setIntroduction(null)}),
     detail?.mode==='caption' && h(CaptionDialog,{art:detail.art,onClose:closeWork}),
     detail && detail.mode!=='caption' && h(WorkDialog,{art:detail.art,index:detailIndex,total:workOrder.length,
       onStep:stepWork,onClose:closeWork,listOrigin:listOrigin.current,photoOnly:detail.mode==='photo'})

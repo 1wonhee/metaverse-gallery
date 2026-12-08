@@ -104,6 +104,18 @@ export const exhibitionIntroduction={
   coda:'Everything eventually fades—seasons, objects, places, and the days we once took for granted. Yet here, inside this virtual gallery, fifty-six fleeting moments remain.'
 };
 
+export function exhibitionWallCopy(scene      ) {
+  if (['사라지는 것들',exhibitionIntroduction.title].includes(scene.title.trim())) return exhibitionIntroduction;
+  const description=scene.description.trim();
+  return description ? {title:scene.title,subtitle:'',artists:'',paragraphs:description.replace(/\r\n?/g,'\n').split(/\n[\t ]*\n/),coda:''} : null;
+}
+
+export function reusableExhibition(reference      )       {
+  const layout=addExhibitionVestibule(reference);
+  return {...layout,title:'새 전시',description:'',artworks:[],placements:[],soundtrack:[],
+    surfaces:layout.surfaces.map(({intro,...surface})=>surface)};
+}
+
 const vestibuleWalls=['exhibition-vestibule-1','exhibition-vestibule-2','exhibition-vestibule-3'];
 const vestibuleDoor='exhibition-vestibule-door';
 const entranceWall='intro-court-west';
